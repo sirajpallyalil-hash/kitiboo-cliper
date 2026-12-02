@@ -47,6 +47,7 @@ Reply with ONLY valid JSON using those three keys, no markdown."""
 async def _gemini(frames: list[Path], meta: dict) -> str | None:
     if not config.GEMINI_API_KEY or not frames:
         return None
+
     parts: list[dict] = [{"text": PROMPT}]
     context = meta.get("title") or ""
     if context:
@@ -61,10 +62,6 @@ async def _gemini(frames: list[Path], meta: dict) -> str | None:
             }
         )
 
-    url = (
-        "https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{config.GEMINI_MODEL}:generateContent"
-    )
     payload = {
         "contents": [{"parts": parts}],
         "generationConfig": {
@@ -72,17 +69,37 @@ async def _gemini(frames: list[Path], meta: dict) -> str | None:
             "responseMimeType": "application/json",
         },
     }
-    try:
-        async with httpx.AsyncClient(timeout=60) as client:
-            resp = await client.post(
-                url, params={"key": config.GEMINI_API_KEY}, json=payload
+
+    candidates: list[str] = []
+    for model in (
+        config.GEMINI_MODEL,
+        "gemini-2.5-flash",
+        "gemini-2.0-flash",
+        "gemini-1.5-flash",
+    ):
+        if model and model not in candidates:
+            candidates.append(model)
+
+    async with httpx.AsyncClient(timeout=60) as client:
+        for model in candidates:
+            url = (
+                "https://generativelanguage.googleapis.com/v1beta/models/"
+                f"{model}:generateContent"
             )
-            resp.raise_for_status()
-            data = resp.json()
-        return data["candidates"][0]["content"]["parts"][0]["text"]
-    except Exception as exc:  # noqa: BLE001
-        log.warning("gemini caption failed: %s", exc)
-        return None
+            try:
+                resp = await client.post(
+                    url, params={"key": config.GEMINI_API_KEY}, json=payload
+                )
+                if resp.status_code in (400, 404):
+                    log.warning("gemini model %s unavailable (%s)", model, resp.status_code)
+                    continue
+                resp.raise_for_status()
+                data = resp.json()
+                return data["candidates"][0]["content"]["parts"][0]["text"]
+            except Exception as exc:  # noqa: BLE001
+                log.warning("gemini model %s failed: %s", model, exc)
+                continue
+    return None
 
 
 # --------------------------------------------------------------------------
