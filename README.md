@@ -60,9 +60,9 @@ nothing cropped) before it is posted.
 
 ### If YouTube says "Sign in to confirm you're not a bot"
 
-YouTube blocks most datacenter IPs (Render, Railway, VPS). The bot first retries with
-several player clients automatically; if all fail, it needs **your YouTube cookies**.
-Until cookies are added, a successful fallback may only be **360p**.
+YouTube blocks most datacenter IPs (Render, Railway, VPS). The bot retries with
+app-style player clients (`default` then `ios_producer`) which usually skip the web
+bot check; if all fail it needs **your YouTube cookies**.
 
 **Easiest way — send the file to the bot:**
 

@@ -18,16 +18,15 @@ class DownloadError(RuntimeError):
     pass
 
 
-# YouTube sometimes blocks datacenter IPs ("Sign in to confirm you're not a
-# bot"). Only these clients return real video overview streams in practice:
-#   default / tv_embedded -> full 1080p (video+audio, merged with ffmpeg)
-#   android_vr            -> single 360p file that often skips the web bot check
-# The others (ios, mweb, web_safari, web_embedded) return no formats at all,
-# so trying them only wastes time and produces "format not available" noise.
+# YouTube blocks datacenter IPs ("Sign in to confirm you're not a bot").
+# The default client is a TV client; `ios_producer` is an app-style client
+# that returns full 1080p (video+audio) and is not subject to the web bot
+# check. Clients that require PO tokens return zero formats without a token
+# provider, so they are deliberately not tried.
 YOUTUBE_CLIENTS = (
     "default",
-    "tv_embedded",
-    "android_vr",
+    "ios_producer",
+    "tv",
 )
 
 
