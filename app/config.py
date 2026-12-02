@@ -28,6 +28,12 @@ WORK_DIR = DATA_DIR / "work"
 # --- telegram ------------------------------------------------------------
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_ALLOWED_USER_ID = _int("TELEGRAM_ALLOWED_USER_ID", 0)
+# e.g. TELEGRAM_ALLOWED_USERNAME=sirajyousaf (without the @)
+TELEGRAM_ALLOWED_USERNAME = os.getenv("TELEGRAM_ALLOWED_USERNAME", "").lstrip("@").strip()
+
+# --- scheduling ----------------------------------------------------------
+# Any IANA timezone, e.g. Asia/Karachi, Asia/Kolkata, Europe/London.
+TIMEZONE = os.getenv("TIMEZONE", "Asia/Karachi").strip()
 
 # --- ai ------------------------------------------------------------------
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()

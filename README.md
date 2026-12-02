@@ -17,13 +17,26 @@ Telegram link ──► bot (Render / Docker)
                     ├─ yt-dlp downloads the clip
                     ├─ Gemini (or OCR fallback) writes title + caption + hashtags
                     ├─ serves the clip at  https://<app>.onrender.com/media/...  (public)
+                    ├─ asks you: "What time should I post it?"
+                    ├─ waits until that time
                     ├─ Instagram Graph API → Reel (+ Story)
                     ├─ YouTube Data API → Short
                     ├─ deletes the temp files
                     └─ replies with the post links
 ```
 
-Instagram's API needs a **public video URL**, which is why the service hosts each clip briefly.
+**Scheduling:** after you send a link, the bot prepares the clip and asks for a time.
+Reply with `6pm`, `18:30`, `tomorrow 9am`, or `2026-12-05 21:00`. It then posts
+automatically at that time and messages you the links.
+
+Instagram's API needs a **public video URL**, which is why the service hosts each clip until it is published.
+
+**Commands:**
+- `/scheduled` – list upcoming posts
+- `/cancel` – drop the clip waiting for a time
+- `/clearschedule` – delete all scheduled posts
+
+
 
 ---
 
@@ -31,9 +44,11 @@ Instagram's API needs a **public video URL**, which is why the service hosts eac
 
 1. In Telegram, message **@BotFather** → `/newbot` → pick a name → copy the **token**.
 2. Message **@userinfobot** → copy your numeric **user id**.
-3. These become `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ALLOWED_USER_ID`.
+3. Set `TELEGRAM_BOT_TOKEN` and either `TELEGRAM_ALLOWED_USER_ID` (numeric) or
+   `TELEGRAM_ALLOWED_USERNAME=sirajyousaf`. Using the numeric id is more reliable,
+   because usernames can change.
 
-The bot will refuse anyone whose id doesn't match.
+The bot will refuse anyone not matching one of those.
 
 ---
 
@@ -140,7 +155,9 @@ For Instagram locally you also need a public URL (`PUBLIC_BASE_URL`) — use a t
 | Variable | Required | Notes |
 |---|---|---|
 | `TELEGRAM_BOT_TOKEN` | yes | from @BotFather |
-| `TELEGRAM_ALLOWED_USER_ID` | yes | your numeric id |
+| `TELEGRAM_ALLOWED_USER_ID` | one of these | your numeric id |
+| `TELEGRAM_ALLOWED_USERNAME` | one of these | e.g. `sirajyousaf` (no @) |
+| `TIMEZONE` | no | IANA name, default `Asia/Karachi` |
 | `GEMINI_API_KEY` | no | free AI captions; OCR fallback without it |
 | `IG_USER_ID` | yes | from `refresh_meta_token.py` |
 | `META_ACCESS_TOKEN` | yes | long-lived Page token |
@@ -156,6 +173,7 @@ For Instagram locally you also need a public URL (`PUBLIC_BASE_URL`) — use a t
 
 ## Notes & limits
 
+- **Scheduling persistence:** scheduled jobs are saved to `data/jobs.json` and restored on restart. Render's free disk is wiped on **redeploy**, so a deploy cancels pending posts. Avoid redeploying while posts are queued.
 - **Login-locked links:** some Instagram/YouTube videos need cookies. Export a Netscape `cookies.txt`, base64 it, and set `COOKIES_B64`.
 - **Copyright:** you're reposting others' content. Keep the auto-credit line, and expect YouTube's reused-content policy to be strict. Mix in original/licensed clips to protect the account.
 - **Render free tier:** 512 MB RAM, ephemeral disk, sleeps without traffic. The uptime pinger fixes sleep.
@@ -168,18 +186,22 @@ For Instagram locally you also need a public URL (`PUBLIC_BASE_URL`) — use a t
 
 ```
 app/
-  main.py                FastAPI: /health, /media, starts the bot
-  bot.py                 Telegram long-poll + per-link pipeline
+  main.py                FastAPI: /health, /media, starts bot + scheduler
+  bot.py                 Telegram link → prepare → ask time → schedule
+  scheduler.py           timed publishing (persisted to data/jobs.json)
+  timeparse.py           "6pm", "tomorrow 9am", "in 2 hours" → datetime
   config.py              environment config
   services/
     downloader.py        yt-dlp download
-    video.py             ffmpeg frame extraction + 9:16 padding
+    video.py             ffmpeg frame extraction + H.264 transcode + 9:16 padding
     caption.py           Gemini / OCR captions + hashtags + credit
     instagram.py         Graph API Reels + Stories
     youtube.py           Shorts upload
 scripts/
   get_youtube_token.py   one-time YouTube OAuth
   refresh_meta_token.py  short -> long-lived Page token + IG id
+tests/
+  test_timeparse.py      dependency-free time parser tests
 Dockerfile
 render.yaml
 ```

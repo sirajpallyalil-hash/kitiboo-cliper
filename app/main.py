@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from . import config
+from . import config, scheduler
 from .bot import run_bot
 
 logging.basicConfig(
@@ -31,6 +31,8 @@ async def lifespan(app: FastAPI):
 
     if not config.PUBLIC_BASE_URL:
         log.warning("PUBLIC_BASE_URL is not set - Instagram publishing will fail")
+
+    scheduler.start()
 
     yield
 
