@@ -180,7 +180,7 @@ For Instagram locally you also need a public URL (`PUBLIC_BASE_URL`) — use a t
 | `TELEGRAM_BOT_TOKEN` | yes | from @BotFather |
 | `TELEGRAM_ALLOWED_USER_ID` | one of these | your numeric id |
 | `TELEGRAM_ALLOWED_USERNAME` | one of these | e.g. `sirajyousaf` (no @) |
-| `TIMEZONE` | no | IANA name, default `Asia/Karachi` |
+| `TIMEZONE` | no | IANA name, default `Asia/Kolkata` |
 | `USE_FIXED_CAPTION` | no | `true` = same caption for every post |
 | `FIXED_CAPTION_FILE` | no | path to the caption text (default `app/fixed_caption.txt`) |
 | `GEMINI_API_KEY` | no | AI captions only when `USE_FIXED_CAPTION=false` |

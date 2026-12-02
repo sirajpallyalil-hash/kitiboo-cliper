@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.timeparse import parse_when, pretty  # noqa: E402
 
-TZ = "Asia/Karachi"
+TZ = "Asia/Kolkata"
 
 
 def check(label: str, condition: bool) -> None:

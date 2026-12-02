@@ -33,8 +33,8 @@ TELEGRAM_ALLOWED_USER_ID = _int("TELEGRAM_ALLOWED_USER_ID", 0)
 TELEGRAM_ALLOWED_USERNAME = os.getenv("TELEGRAM_ALLOWED_USERNAME", "").lstrip("@").strip()
 
 # --- scheduling ----------------------------------------------------------
-# Any IANA timezone, e.g. Asia/Karachi, Asia/Kolkata, Europe/London.
-TIMEZONE = os.getenv("TIMEZONE", "Asia/Karachi").strip()
+# Any IANA timezone, e.g. Asia/Kolkata, Asia/Karachi, Europe/London.
+TIMEZONE = os.getenv("TIMEZONE", "Asia/Kolkata").strip()
 
 # --- ai ------------------------------------------------------------------
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
