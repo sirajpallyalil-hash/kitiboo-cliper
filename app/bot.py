@@ -392,6 +392,30 @@ async def run_bot() -> None:
     log.info("Telegram bot starting (timezone=%s)", config.TIMEZONE)
     offset = 0
     async with httpx.AsyncClient(timeout=httpx.Timeout(75, connect=10)) as client:
+        # Show these in Telegram's "/" command menu.
+        try:
+            await client.post(
+                f"{API}/setMyCommands",
+                json={
+                    "commands": [
+                        {
+                            "command": "clip",
+                            "description": "Find viral 1-min clips in a long YouTube video",
+                        },
+                        {"command": "status", "description": "What is connected"},
+                        {"command": "scheduled", "description": "Upcoming posts"},
+                        {"command": "cancel", "description": "Cancel the pending clip"},
+                        {
+                            "command": "clearschedule",
+                            "description": "Delete all scheduled posts",
+                        },
+                        {"command": "help", "description": "How it works"},
+                    ]
+                },
+            )
+        except Exception as exc:  # noqa: BLE001
+            log.warning("setMyCommands failed: %s", exc)
+
         while True:
             try:
                 resp = await client.get(

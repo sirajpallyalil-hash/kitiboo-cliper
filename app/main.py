@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from contextlib import asynccontextmanager
 
 import httpx
@@ -91,4 +92,5 @@ def health() -> dict:
         "timezone": config.TIMEZONE,
         "gemini": bool(config.GEMINI_API_KEY),
         "fixed_caption": config.USE_FIXED_CAPTION,
+        "commit": (os.getenv("RENDER_GIT_COMMIT") or "")[:7],
     }
