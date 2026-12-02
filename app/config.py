@@ -58,6 +58,12 @@ PUBLIC_BASE_URL = (
 COOKIES_B64 = os.getenv("COOKIES_B64", "").strip()
 MAX_VIDEO_MB = _int("MAX_VIDEO_MB", 100)
 
+# Simulate posting (download + caption + scheduling) without touching platforms.
+DRY_RUN = _bool("DRY_RUN", False)
+
+INSTAGRAM_ENABLED = bool(IG_USER_ID and META_ACCESS_TOKEN)
+YOUTUBE_ENABLED = bool(YOUTUBE_CLIENT_ID and YOUTUBE_CLIENT_SECRET and YOUTUBE_REFRESH_TOKEN)
+
 # Hosts we are willing to download from.
 ALLOWED_HOSTS = (
     "instagram.com",

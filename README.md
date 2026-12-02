@@ -36,6 +36,23 @@ Instagram's API needs a **public video URL**, which is why the service hosts eac
 - `/cancel` – drop the clip waiting for a time
 - `/clearschedule` – delete all scheduled posts
 
+---
+
+## Start now without Instagram
+
+You do **not** need the Meta token to run everything else:
+
+- **Dry run** — set `DRY_RUN=true`. The bot downloads, captions and schedules exactly as normal, but "posts" only to the chat, so you can test the whole flow with zero platform setup.
+- **YouTube-only** — set the YouTube credentials and leave Instagram empty. Instagram is skipped automatically; add `IG_USER_ID` + `META_ACCESS_TOKEN` later and it turns on with no code changes.
+- **Check readiness** anytime:
+
+  ```bash
+  python scripts/preflight.py
+  ```
+
+  It reports which tokens are present, whether ffmpeg is installed, whether Telegram/Instagram tokens actually work, and whether the timezone is valid.
+
+
 
 
 ---
@@ -168,6 +185,7 @@ For Instagram locally you also need a public URL (`PUBLIC_BASE_URL`) — use a t
 | `POST_STORY` | no | `true` to also post a Story |
 | `COOKIES_B64` | no | base64 of `cookies.txt` for login-locked downloads |
 | `MAX_VIDEO_MB` | no | default 100 |
+| `DRY_RUN` | no | `true` = test without posting |
 
 ---
 

@@ -173,19 +173,27 @@ async def _run(job: Job) -> None:
 async def _publish(job: Job) -> None:
     lines = ["⏰ Scheduled post is going out now…"]
 
+    if config.DRY_RUN:
+        lines.append("🧪 DRY RUN — nothing was actually posted.")
+        lines.append(f"Would post: {job.title or 'clip'}")
+        lines.append(f"\n📝 Caption:\n{job.caption}")
+        await _notify(job.chat_id, "\n".join(lines))
+        return
+
     ig_link: str | None = None
     ig_posted = False
     ig_error: str | None = None
-    try:
-        media_id = await instagram.publish_reel(job.reel_url, job.caption)
-        ig_posted = True
-        ig_link = await instagram.get_permalink(media_id)
-    except Exception as exc:  # noqa: BLE001
-        ig_error = str(exc)
-        log.warning("scheduled instagram reel failed: %s", exc)
+    if config.INSTAGRAM_ENABLED:
+        try:
+            media_id = await instagram.publish_reel(job.reel_url, job.caption)
+            ig_posted = True
+            ig_link = await instagram.get_permalink(media_id)
+        except Exception as exc:  # noqa: BLE001
+            ig_error = str(exc)
+            log.warning("scheduled instagram reel failed: %s", exc)
 
     story_status = "skipped"
-    if config.POST_STORY and job.story_url and not ig_error:
+    if config.INSTAGRAM_ENABLED and config.POST_STORY and job.story_url and not ig_error:
         try:
             await instagram.publish_story(job.story_url)
             story_status = "posted"
@@ -195,25 +203,32 @@ async def _publish(job: Job) -> None:
 
     yt_link: str | None = None
     yt_error: str | None = None
-    try:
-        tags = [t.lstrip("#") for t in job.hashtags]
-        yt_link = await asyncio.to_thread(
-            youtube.upload_short, Path(job.reel_file), job.title, job.caption, tags
-        )
-    except Exception as exc:  # noqa: BLE001
-        yt_error = str(exc)
-        log.warning("scheduled youtube upload failed: %s", exc)
+    if config.YOUTUBE_ENABLED:
+        try:
+            tags = [t.lstrip("#") for t in job.hashtags]
+            yt_link = await asyncio.to_thread(
+                youtube.upload_short, Path(job.reel_file), job.title, job.caption, tags
+            )
+        except Exception as exc:  # noqa: BLE001
+            yt_error = str(exc)
+            log.warning("scheduled youtube upload failed: %s", exc)
 
     if ig_posted:
         lines.append(f"📸 Instagram: {ig_link or 'posted'}")
     elif ig_error:
         lines.append(f"📸 Instagram: ❌ {ig_error}")
-    if config.POST_STORY:
+    else:
+        lines.append("📸 Instagram: not configured (skipped)")
+
+    if config.INSTAGRAM_ENABLED and config.POST_STORY:
         lines.append(f"🟣 Story: {story_status}")
+
     if yt_link:
         lines.append(f"▶️ YouTube: {yt_link}")
     elif yt_error:
         lines.append(f"▶️ YouTube: ❌ {yt_error}")
-    lines.append(f"\n📝 Caption:\n{job.caption}")
+    else:
+        lines.append("▶️ YouTube: not configured (skipped)")
 
+    lines.append(f"\n📝 Caption:\n{job.caption}")
     await _notify(job.chat_id, "\n".join(lines))

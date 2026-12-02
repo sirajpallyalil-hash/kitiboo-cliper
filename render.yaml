@@ -46,3 +46,5 @@ services:
         sync: false
       - key: MAX_VIDEO_MB
         value: "100"
+      - key: DRY_RUN
+        value: "false"

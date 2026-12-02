@@ -109,7 +109,7 @@ async def _prepare(client: httpx.AsyncClient, chat_id: int, url: str) -> None:
         await _send(client, chat_id, "✍️ Writing the caption…")
         cap = await caption_svc.generate(src, meta, workdir)
 
-        if not config.PUBLIC_BASE_URL:
+        if config.INSTAGRAM_ENABLED and not config.PUBLIC_BASE_URL:
             await _send(
                 client,
                 chat_id,
@@ -122,7 +122,7 @@ async def _prepare(client: httpx.AsyncClient, chat_id: int, url: str) -> None:
 
         story_file: Path | None = None
         story_url: str | None = None
-        if config.POST_STORY:
+        if config.INSTAGRAM_ENABLED and config.POST_STORY:
             try:
                 story_path = workdir / "story.mp4"
                 await asyncio.to_thread(video.pad_to_vertical, src, story_path)
