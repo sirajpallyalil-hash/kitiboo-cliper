@@ -88,4 +88,5 @@ def health() -> dict:
         "youtube_refresh": bool(config.YOUTUBE_REFRESH_TOKEN),
         "public_url": bool(config.PUBLIC_BASE_URL),
         "dry_run": config.DRY_RUN,
+        "timezone": config.TIMEZONE,
     }
