@@ -81,6 +81,11 @@ def health() -> dict:
         "status": "ok",
         "telegram": bool(config.TELEGRAM_BOT_TOKEN),
         "instagram": bool(config.IG_USER_ID and config.META_ACCESS_TOKEN),
-        "youtube": bool(config.YOUTUBE_REFRESH_TOKEN),
+        "youtube": bool(config.YOUTUBE_ENABLED),
+        # Which piece of the YouTube setup is missing (booleans only, no secrets).
+        "youtube_client": bool(config.YOUTUBE_CLIENT_ID),
+        "youtube_secret": bool(config.YOUTUBE_CLIENT_SECRET),
+        "youtube_refresh": bool(config.YOUTUBE_REFRESH_TOKEN),
         "public_url": bool(config.PUBLIC_BASE_URL),
+        "dry_run": config.DRY_RUN,
     }
