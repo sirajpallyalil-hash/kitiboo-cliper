@@ -1,0 +1,110 @@
+"""Download a video from a user-supplied link with yt-dlp."""
+from __future__ import annotations
+
+import base64
+import logging
+import tempfile
+from pathlib import Path
+from urllib.parse import urlparse
+
+import yt_dlp
+
+from .. import config
+
+log = logging.getLogger(__name__)
+
+
+class DownloadError(RuntimeError):
+    pass
+
+
+def _host_allowed(url: str) -> bool:
+    try:
+        host = (urlparse(url).hostname or "").lower()
+    except Exception:  # noqa: BLE001
+        return False
+    return any(host == h or host.endswith("." + h) for h in config.ALLOWED_HOSTS)
+
+
+def _cookiefile() -> str | None:
+    """Materialise COOKIES_B64 into a temp cookies.txt if provided."""
+    if not config.COOKIES_B64:
+        return None
+    try:
+        raw = base64.b64decode(config.COOKIES_B64)
+        fd, path = tempfile.mkstemp(prefix="cookies-", suffix=".txt")
+        with open(fd, "wb") as fh:
+            fh.write(raw)
+        return path
+    except Exception as exc:  # noqa: BLE001
+        log.warning("could not decode COOKIES_B64: %s", exc)
+        return None
+
+
+def download(url: str, workdir: Path) -> dict:
+    """Download url into workdir. Returns metadata incl. local path."""
+    if not _host_allowed(url):
+        raise DownloadError(
+            "That link isn't from a supported site (Instagram, TikTok, YouTube, Facebook)."
+        )
+
+    workdir.mkdir(parents=True, exist_ok=True)
+    cookie = _cookiefile()
+
+    opts: dict = {
+        "outtmpl": str(workdir / "source.%(ext)s"),
+        "format": "bv*+ba/b",
+        "merge_output_format": "mp4",
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": True,
+        "retries": 3,
+        "socket_timeout": 30,
+        "max_filesize": config.MAX_VIDEO_MB * 1024 * 1024,
+        "http_headers": {
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                "Chrome/124.0 Safari/537.36"
+            )
+        },
+    }
+    if cookie:
+        opts["cookiefile"] = cookie
+
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=True)
+            if info.get("_type") == "playlist":
+                info = info["entries"][0]
+            path = Path(ydl.prepare_filename(info))
+    except Exception as exc:  # noqa: BLE001
+        raise DownloadError(str(exc)) from exc
+    finally:
+        if cookie:
+            try:
+                Path(cookie).unlink(missing_ok=True)
+            except Exception:  # noqa: BLE001
+                pass
+
+    # yt-dlp may have merged into .mp4; resolve the real file.
+    if not path.exists():
+        candidates = sorted(workdir.glob("source.*"))
+        if candidates:
+            path = candidates[0]
+    if not path.exists():
+        raise DownloadError("Download finished but no file was produced.")
+
+    size_mb = path.stat().st_size / (1024 * 1024)
+    if size_mb > config.MAX_VIDEO_MB:
+        path.unlink(missing_ok=True)
+        raise DownloadError(f"Video is too large ({size_mb:.0f} MB > {config.MAX_VIDEO_MB} MB).")
+
+    return {
+        "path": path,
+        "title": (info.get("title") or "").strip(),
+        "uploader": (info.get("uploader") or info.get("creator") or "").strip(),
+        "uploader_id": (info.get("uploader_id") or "").strip(),
+        "webpage_url": info.get("webpage_url") or url,
+        "duration": info.get("duration") or 0,
+    }

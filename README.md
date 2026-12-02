@@ -1,0 +1,185 @@
+# Kitiboo Cliper 🐱
+
+Send a video link to a Telegram bot → it downloads the clip, writes a caption with AI, and posts it to:
+
+- **Instagram** as a Reel
+- **Instagram** as a Story (9:16 letterboxed, optional)
+- **YouTube** as a Short
+
+Runs on Render's free tier (no credit card), kept awake with a free uptime pinger.
+
+---
+
+## How it works
+
+```
+Telegram link ──► bot (Render / Docker)
+                    ├─ yt-dlp downloads the clip
+                    ├─ Gemini (or OCR fallback) writes title + caption + hashtags
+                    ├─ serves the clip at  https://<app>.onrender.com/media/...  (public)
+                    ├─ Instagram Graph API → Reel (+ Story)
+                    ├─ YouTube Data API → Short
+                    ├─ deletes the temp files
+                    └─ replies with the post links
+```
+
+Instagram's API needs a **public video URL**, which is why the service hosts each clip briefly.
+
+---
+
+## 1. Telegram (2 minutes)
+
+1. In Telegram, message **@BotFather** → `/newbot` → pick a name → copy the **token**.
+2. Message **@userinfobot** → copy your numeric **user id**.
+3. These become `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ALLOWED_USER_ID`.
+
+The bot will refuse anyone whose id doesn't match.
+
+---
+
+## 2. Instagram (the long part, free)
+
+> You need @kitibooo as a **Creator** account linked to a **Facebook Page**. No App Review is needed to post to your own account while the app is in Development mode.
+
+1. **Instagram app** → Settings → Account type → **Switch to Creator**.
+2. **Facebook Page**: create one (or use an existing one) and link it to @kitibooo in **Meta Business Suite**.
+3. **Create a Meta app**: <https://developers.facebook.com/apps> → *Create app* → type **Business**.
+4. In the app dashboard, add the **Instagram Graph API** product.
+5. Open **Graph API Explorer**: <https://developers.facebook.com/tools/explorer>
+   - Select your app.
+   - Add permissions: `instagram_basic`, `instagram_content_publish`, `pages_show_list`, `pages_read_engagement`, `business_management`.
+   - **Generate Access Token** and grant access to your Page.
+6. Copy the token, then run the helper locally:
+
+   ```bash
+   pip install -r requirements.txt
+   # put META_APP_ID and META_APP_SECRET in .env first
+   python scripts/refresh_meta_token.py "<SHORT_LIVED_TOKEN>"
+   ```
+
+   It prints `META_ACCESS_TOKEN` (long-lived Page token) and `IG_USER_ID`.
+
+7. Put both into `.env` / Render env vars.
+
+**Expiry:** the Page token lasts ~60 days. Re-run the helper with a fresh Explorer token before it expires.
+
+**Facebook crosspost:** in the Instagram app, enable *Share your reels to Facebook* once (Settings → Sharing to other apps). After that, Reels posted by the API mirror to the linked Page if your account is eligible.
+
+---
+
+## 3. YouTube (30–60 minutes, free)
+
+1. <https://console.cloud.google.com> → create a project.
+2. **APIs & Services → Library** → enable **YouTube Data API v3**.
+3. **OAuth consent screen**:
+   - User type: **External**.
+   - Add your Google account as a **test user**.
+   - When ready, **Publish app** (unverified is fine) so the refresh token does **not** expire every 7 days.
+4. **Credentials → Create credentials → OAuth client ID → Desktop app**.
+5. Put the client id/secret in `.env`, then:
+
+   ```bash
+   python scripts/get_youtube_token.py
+   ```
+
+   A browser opens; approve. It prints `YOUTUBE_REFRESH_TOKEN`.
+
+**Quota:** each upload costs ~1600 units of the 10,000/day default. 5 Shorts/day ≈ 8,000 units — fits, but leaves little headroom. You can request a free quota increase in Google Cloud if needed.
+
+---
+
+## 4. AI captions (free)
+
+1. Get a free key: <https://aistudio.google.com/apikey>.
+2. Set `GEMINI_API_KEY`.
+
+If the key is missing or the quota is exhausted, the bot falls back to **Tesseract OCR** on the video frames and builds a template caption.
+
+---
+
+## 5. Deploy to Render (free, no card)
+
+1. Push this repo to GitHub.
+2. <https://render.com> → **New → Web Service** → connect the repo.
+   - Render detects the `Dockerfile` (or the `render.yaml` blueprint).
+   - Plan: **Free**.
+3. Add every env var from `.env.example` (mark them secret).
+4. Deploy. Note your URL, e.g. `https://kitiboo-cliper.onrender.com`.
+5. Set `PUBLIC_BASE_URL` to that URL and redeploy (or it will use Render's `RENDER_EXTERNAL_URL` automatically).
+
+### Keep it awake (free)
+
+Render sleeps a free service after 15 minutes without traffic. Create a free monitor at <https://uptimerobot.com> (or cron-job.org):
+
+- Type: **HTTP(s)**
+- URL: `https://<your-app>.onrender.com/health`
+- Interval: **every 10 minutes**
+
+---
+
+## 6. Test locally (optional)
+
+```bash
+python -m venv .venv
+# Windows: .venv\Scripts\activate   |   macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+
+# ffmpeg and tesseract must be installed and on PATH
+copy .env.example .env   # then fill it in
+uvicorn app.main:app --reload --port 8000
+```
+
+Health check: <http://localhost:8000/health>
+
+For Instagram locally you also need a public URL (`PUBLIC_BASE_URL`) — use a tunnel such as `cloudflared` or `ngrok` if testing Instagram from your machine.
+
+---
+
+## Environment variables
+
+| Variable | Required | Notes |
+|---|---|---|
+| `TELEGRAM_BOT_TOKEN` | yes | from @BotFather |
+| `TELEGRAM_ALLOWED_USER_ID` | yes | your numeric id |
+| `GEMINI_API_KEY` | no | free AI captions; OCR fallback without it |
+| `IG_USER_ID` | yes | from `refresh_meta_token.py` |
+| `META_ACCESS_TOKEN` | yes | long-lived Page token |
+| `META_APP_ID` / `META_APP_SECRET` | helper only | token script |
+| `YOUTUBE_CLIENT_ID` / `YOUTUBE_CLIENT_SECRET` / `YOUTUBE_REFRESH_TOKEN` | yes | from `get_youtube_token.py` |
+| `YOUTUBE_PRIVACY` | no | `public` (default), `unlisted`, `private` |
+| `PUBLIC_BASE_URL` | yes* | Render sets `RENDER_EXTERNAL_URL` automatically |
+| `POST_STORY` | no | `true` to also post a Story |
+| `COOKIES_B64` | no | base64 of `cookies.txt` for login-locked downloads |
+| `MAX_VIDEO_MB` | no | default 100 |
+
+---
+
+## Notes & limits
+
+- **Login-locked links:** some Instagram/YouTube videos need cookies. Export a Netscape `cookies.txt`, base64 it, and set `COOKIES_B64`.
+- **Copyright:** you're reposting others' content. Keep the auto-credit line, and expect YouTube's reused-content policy to be strict. Mix in original/licensed clips to protect the account.
+- **Render free tier:** 512 MB RAM, ephemeral disk, sleeps without traffic. The uptime pinger fixes sleep.
+- **Instagram Stories** are letterboxed to 1080×1920 (content is not cropped).
+- **No database:** each request is processed immediately; a restart loses nothing important.
+
+---
+
+## Project layout
+
+```
+app/
+  main.py                FastAPI: /health, /media, starts the bot
+  bot.py                 Telegram long-poll + per-link pipeline
+  config.py              environment config
+  services/
+    downloader.py        yt-dlp download
+    video.py             ffmpeg frame extraction + 9:16 padding
+    caption.py           Gemini / OCR captions + hashtags + credit
+    instagram.py         Graph API Reels + Stories
+    youtube.py           Shorts upload
+scripts/
+  get_youtube_token.py   one-time YouTube OAuth
+  refresh_meta_token.py  short -> long-lived Page token + IG id
+Dockerfile
+render.yaml
+```

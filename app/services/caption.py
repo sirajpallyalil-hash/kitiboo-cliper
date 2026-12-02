@@ -1,0 +1,198 @@
+"""Generate a title, caption and hashtags for a downloaded clip.
+
+Primary path: send a few extracted frames to Gemini (free tier, multimodal).
+Fallback path: OCR the on-screen text with Tesseract and build a template caption.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import logging
+import re
+from pathlib import Path
+
+import httpx
+
+from .. import config
+from . import video
+
+log = logging.getLogger(__name__)
+
+DEFAULT_TAGS = [
+    "#catsofinstagram",
+    "#catvideos",
+    "#funnycats",
+    "#catmemes",
+    "#catreels",
+    "#catlovers",
+    "#petsofinstagram",
+    "#catlife",
+    "#funnyanimals",
+    "#catsdaily",
+    "#meow",
+    "#kitiboo",
+]
+
+PROMPT = """You write social media captions for a cute & funny cat Instagram/YouTube Shorts page.
+Look at the video frames and write:
+- "title": a short, punchy title (max 70 characters) - the on-screen hook style.
+- "caption": 1-2 sentences, funny or relatable, ending with a question or call to action.
+- "hashtags": 12-18 relevant hashtags (each starting with #), no spaces.
+Reply with ONLY valid JSON using those three keys, no markdown."""
+
+
+# --------------------------------------------------------------------------
+# Gemini
+# --------------------------------------------------------------------------
+async def _gemini(frames: list[Path], meta: dict) -> str | None:
+    if not config.GEMINI_API_KEY or not frames:
+        return None
+    parts: list[dict] = [{"text": PROMPT}]
+    context = meta.get("title") or ""
+    if context:
+        parts.append({"text": f"Original clip title (may help): {context}"})
+    for frame in frames:
+        parts.append(
+            {
+                "inline_data": {
+                    "mime_type": "image/jpeg",
+                    "data": base64.b64encode(frame.read_bytes()).decode("ascii"),
+                }
+            }
+        )
+
+    url = (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{config.GEMINI_MODEL}:generateContent"
+    )
+    payload = {
+        "contents": [{"parts": parts}],
+        "generationConfig": {
+            "temperature": 0.9,
+            "responseMimeType": "application/json",
+        },
+    }
+    try:
+        async with httpx.AsyncClient(timeout=60) as client:
+            resp = await client.post(
+                url, params={"key": config.GEMINI_API_KEY}, json=payload
+            )
+            resp.raise_for_status()
+            data = resp.json()
+        return data["candidates"][0]["content"]["parts"][0]["text"]
+    except Exception as exc:  # noqa: BLE001
+        log.warning("gemini caption failed: %s", exc)
+        return None
+
+
+# --------------------------------------------------------------------------
+# OCR fallback
+# --------------------------------------------------------------------------
+def _ocr(frames: list[Path]) -> str:
+    try:
+        import pytesseract
+        from PIL import Image
+
+        chunks: list[str] = []
+        for frame in frames:
+            try:
+                chunks.append(pytesseract.image_to_string(Image.open(frame)))
+            except Exception:  # noqa: BLE001
+                continue
+        text = " ".join(chunks)
+        return re.sub(r"\s+", " ", text).strip()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("ocr unavailable: %s", exc)
+        return ""
+
+
+# --------------------------------------------------------------------------
+# Parsing / assembly
+# --------------------------------------------------------------------------
+def _clean_tags(tags: object) -> list[str]:
+    result: list[str] = []
+    if not isinstance(tags, list):
+        return result[:18]
+    for tag in tags:
+        if not isinstance(tag, str):
+            continue
+        tag = tag.strip()
+        if not tag:
+            continue
+        if not tag.startswith("#"):
+            tag = "#" + tag.lstrip("#")
+        tag = re.sub(r"\s+", "", tag)
+        if tag not in result:
+            result.append(tag)
+        if len(result) >= 18:
+            break
+    return result
+
+
+def _fallback(frames: list[Path], meta: dict) -> dict:
+    ocr = _ocr(frames)
+    hook = ""
+    if ocr:
+        # Prefer a printable line of on-screen text as the hook.
+        first = re.split(r"(?<=[.!?])\s+", ocr)[0]
+        hook = first[:90].strip()
+    if not hook and meta.get("title"):
+        hook = meta["title"][:90]
+    if not hook:
+        hook = "This cat just made my whole day 😂"
+    caption = f"{hook}\n\nWhich one is your favourite? Drop a 🐾 below!"
+    return {"title": hook[:70], "caption": caption, "hashtags": DEFAULT_TAGS}
+
+
+def _parse(raw: str | None, frames: list[Path], meta: dict) -> dict:
+    if not raw:
+        return _fallback(frames, meta)
+    text = raw.strip()
+    text = re.sub(r"^```(?:json)?\s*", "", text)
+    text = re.sub(r"\s*```$", "", text).strip()
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        log.warning("gemini returned non-JSON; using fallback")
+        return _fallback(frames, meta)
+
+    title = str(data.get("title") or "").strip()[:70]
+    caption = str(data.get("caption") or "").strip()
+    hashtags = _clean_tags(data.get("hashtags"))
+    if not caption:
+        return _fallback(frames, meta)
+    if not hashtags:
+        hashtags = DEFAULT_TAGS
+    if not title:
+        title = caption.split("\n")[0][:70]
+    return {"title": title, "caption": caption, "hashtags": hashtags}
+
+
+def _credit(meta: dict) -> str:
+    handle = (meta.get("uploader") or "").strip()
+    if handle:
+        handle = handle if handle.startswith("@") else f"@{handle}"
+        return f"🎥 Clip: {handle} (DM for credit/removal)"
+    return ""
+
+
+async def generate(video_path: Path, meta: dict, workdir: Path) -> dict:
+    """Return {'title', 'caption', 'hashtags', 'full'} for the clip."""
+    frames = video.extract_frames(video_path, workdir, count=3)
+    raw = await _gemini(frames, meta)
+    data = _parse(raw, frames, meta)
+
+    hashtags = data["hashtags"] or DEFAULT_TAGS
+    parts = [data["caption"].strip()]
+    credit = _credit(meta)
+    if credit:
+        parts.append(credit)
+    parts.append(" ".join(hashtags))
+    full = "\n\n".join(p for p in parts if p)
+
+    return {
+        "title": data["title"],
+        "caption": data["caption"],
+        "hashtags": hashtags,
+        "full": full,
+    }
