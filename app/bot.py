@@ -179,6 +179,7 @@ async def _prepare(client: httpx.AsyncClient, chat_id: int, url: str) -> None:
             client,
             chat_id,
             "✅ Clip ready and captioned.\n\n"
+            f"🏷️ YouTube title: {cap['title']}\n\n"
             "What time should I post it?\n"
             "Examples: 6pm · 18:30 · tomorrow 9am",
         )

@@ -21,7 +21,7 @@ services:
       - key: GEMINI_MODEL
         value: gemini-2.5-flash
       - key: USE_FIXED_CAPTION
-        value: "false"
+        value: "true"
       - key: IG_USER_ID
         sync: false
       - key: META_ACCESS_TOKEN

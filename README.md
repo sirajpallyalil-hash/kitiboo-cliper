@@ -120,18 +120,19 @@ The bot will refuse anyone not matching one of those.
 
 ---
 
-## 4. Captions
+## 4. Captions and YouTube titles
 
-By default the bot uses **one fixed caption for every post**, so no AI key is needed.
-Edit `app/fixed_caption.txt` (or point `FIXED_CAPTION_FILE` at your own file) to change it.
-The text is posted as-is, hashtags included.
-
-Prefer AI-written captions instead? Set `USE_FIXED_CAPTION=false`, then:
+By default the bot uses **one fixed caption for every post** (edit `app/fixed_caption.txt`)
+and generates a **different YouTube hook title for each video** with AI.
 
 1. Get a free key: <https://aistudio.google.com/apikey>.
-2. Set `GEMINI_API_KEY`.
+2. Set `GEMINI_API_KEY` — used only for the per-video title.
 
-If the key is missing or the quota is exhausted, the bot falls back to **Tesseract OCR** on the video frames and builds a template caption.
+Without a key, the title falls back to the original clip's title.
+
+Want fully AI-written captions too? Set `USE_FIXED_CAPTION=false`; then the AI writes the
+caption, hashtags and title for each clip. Without a key it falls back to **Tesseract OCR**
+on the video frames and builds a template caption.
 
 ---
 

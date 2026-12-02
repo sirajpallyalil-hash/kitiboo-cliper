@@ -41,8 +41,8 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
 
 # true = same caption for every post (edit app/fixed_caption.txt).
-# false = a new AI caption for every video (needs GEMINI_API_KEY).
-USE_FIXED_CAPTION = _bool("USE_FIXED_CAPTION", False)
+# A per-video AI title is still generated for YouTube when GEMINI_API_KEY is set.
+USE_FIXED_CAPTION = _bool("USE_FIXED_CAPTION", True)
 FIXED_CAPTION_FILE = Path(
     os.getenv("FIXED_CAPTION_FILE", str(BASE_DIR / "app" / "fixed_caption.txt"))
 )

@@ -42,35 +42,23 @@ Write:
 Everything must fit the video you see - never reuse a generic caption.
 Reply with ONLY valid JSON using those three keys, no markdown."""
 
+TITLE_PROMPT = """You write YouTube Shorts titles for the cat page Kitiboo.
+Look at the video frames and write ONE catchy hook title that makes people want to watch.
+Rules: max 70 characters, specific to what happens in this video, no hashtags, no quotes, at most one emoji.
+Reply with only the title text."""
+
 
 # --------------------------------------------------------------------------
 # Gemini
 # --------------------------------------------------------------------------
-async def _gemini(frames: list[Path], meta: dict) -> str | None:
-    if not config.GEMINI_API_KEY or not frames:
+async def _gemini_request(parts: list[dict], as_json: bool) -> str | None:
+    if not config.GEMINI_API_KEY or not parts:
         return None
 
-    parts: list[dict] = [{"text": PROMPT}]
-    context = meta.get("title") or ""
-    if context:
-        parts.append({"text": f"Original clip title (may help): {context}"})
-    for frame in frames:
-        parts.append(
-            {
-                "inline_data": {
-                    "mime_type": "image/jpeg",
-                    "data": base64.b64encode(frame.read_bytes()).decode("ascii"),
-                }
-            }
-        )
-
-    payload = {
-        "contents": [{"parts": parts}],
-        "generationConfig": {
-            "temperature": 0.9,
-            "responseMimeType": "application/json",
-        },
-    }
+    generation: dict = {"temperature": 0.9}
+    if as_json:
+        generation["responseMimeType"] = "application/json"
+    payload = {"contents": [{"parts": parts}], "generationConfig": generation}
 
     candidates: list[str] = []
     for model in (
@@ -102,6 +90,36 @@ async def _gemini(frames: list[Path], meta: dict) -> str | None:
                 log.warning("gemini model %s failed: %s", model, exc)
                 continue
     return None
+
+
+def _frame_parts(frames: list[Path], meta: dict, instruction: str) -> list[dict]:
+    parts: list[dict] = [{"text": instruction}]
+    context = (meta.get("title") or "").strip()
+    if context:
+        parts.append({"text": f"Original clip title (may help): {context}"})
+    for frame in frames:
+        parts.append(
+            {
+                "inline_data": {
+                    "mime_type": "image/jpeg",
+                    "data": base64.b64encode(frame.read_bytes()).decode("ascii"),
+                }
+            }
+        )
+    return parts
+
+
+async def _gemini(frames: list[Path], meta: dict) -> str | None:
+    return await _gemini_request(_frame_parts(frames, meta, PROMPT), as_json=True)
+
+
+async def _gemini_title(frames: list[Path], meta: dict) -> str | None:
+    raw = await _gemini_request(_frame_parts(frames, meta, TITLE_PROMPT), as_json=False)
+    if not raw:
+        return None
+    line = raw.strip().strip('"').strip("'").splitlines()[0].strip()
+    line = re.sub(r"\s+", " ", line)
+    return line[:90] or None
 
 
 # --------------------------------------------------------------------------
@@ -233,7 +251,12 @@ async def generate(video_path: Path, meta: dict, workdir: Path) -> dict:
     if config.USE_FIXED_CAPTION:
         fixed = _fixed_result(meta)
         if fixed:
-            log.info("using fixed caption")
+            # Caption stays the same; only the YouTube hook title is per-video.
+            frames = video.extract_frames(video_path, workdir, count=3)
+            hook = await _gemini_title(frames, meta)
+            if hook:
+                fixed["title"] = hook
+            log.info("fixed caption; youtube title = %s", fixed["title"])
             return fixed
 
     frames = video.extract_frames(video_path, workdir, count=3)
