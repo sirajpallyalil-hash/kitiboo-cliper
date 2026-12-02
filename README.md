@@ -34,9 +34,26 @@ automatically at that time and messages you the links.
 Instagram's API needs a **public video URL**, which is why the service hosts each clip until it is published.
 
 **Commands:**
+- `/clip <link>` – find the best 1-minute moments in a long YouTube video
+- `/status` – show what is connected
 - `/scheduled` – list upcoming posts
 - `/cancel` – drop the clip waiting for a title or time
 - `/clearschedule` – delete all scheduled posts
+
+### Clip mode (long videos)
+
+```
+/clip https://www.youtube.com/watch?v=...
+```
+
+1. The bot reads YouTube's **"most replayed" heatmap**.
+2. It picks the top 5 non-overlapping ~55-second moments.
+3. Only those sections are downloaded (not the whole hour).
+4. Each one is sent to Telegram as a preview with its **most-replayed score**.
+5. Reply with the number `1`–`5` to pick one; then send the title and time as usual.
+
+The chosen clip is converted to **9:16 with a blurred background** (full frame kept,
+nothing cropped) before it is posted.
 
 ---
 
@@ -219,7 +236,8 @@ app/
   services/
     downloader.py        yt-dlp download
     video.py             ffmpeg frame extraction + H.264 transcode + 9:16 padding
-    caption.py           Gemini / OCR captions + hashtags + credit
+    caption.py           fixed caption + optional AI captions
+  clipper.py           heatmap-based 1-min clip finder
     instagram.py         Graph API Reels + Stories
     youtube.py           Shorts upload
 scripts/

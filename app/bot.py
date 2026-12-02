@@ -13,7 +13,7 @@ import httpx
 
 from . import config, scheduler
 from .services import caption as caption_svc
-from .services import downloader, video
+from .services import clipper, downloader, video
 from .timeparse import parse_when, pretty
 
 log = logging.getLogger(__name__)
@@ -24,14 +24,20 @@ URL_RE = re.compile(r"https?://[^\s]+")
 # chat_id -> prepared clip waiting for a time
 _pending: dict[int, dict] = {}
 
+# chat_id -> candidate clips from /clip waiting for the user to pick one
+_clip_choices: dict[int, dict] = {}
+
 HELP = (
     "🐱 Kitiboo Cliper\n\n"
     "1. Send a video link (Instagram, TikTok, YouTube or Facebook).\n"
+    "   Long YouTube video? Send /clip <link> to split it into the most\n"
+    "   replayed 1-minute moments and pick one.\n"
     "2. I download it and ask you for the YouTube title.\n"
     "3. Tell me the time to post, e.g. 6pm, 18:30, or 'tomorrow 9am'.\n"
     "4. I post it as an Instagram Reel (+ Story) and a YouTube Short.\n\n"
     "The caption is the fixed one from app/fixed_caption.txt.\n\n"
     "Commands:\n"
+    "/clip <link> – find the best 1-min moments in a long video\n"
     "/status – what is connected\n"
     "/scheduled – show upcoming posts\n"
     "/cancel – cancel the clip waiting for a title or time\n"
@@ -79,6 +85,31 @@ def _serve(src: Path, suffix: str | None = None) -> tuple[Path, str]:
     config.MEDIA_DIR.mkdir(parents=True, exist_ok=True)
     shutil.copy2(src, dest)
     return dest, f"{config.PUBLIC_BASE_URL}/media/{name}"
+
+
+async def _send_video(
+    client: httpx.AsyncClient, chat_id: int, path: str | Path, caption: str
+) -> None:
+    """Send a short preview clip to Telegram (falls back to a text note)."""
+    path = Path(path)
+    try:
+        with path.open("rb") as fh:
+            resp = await client.post(
+                f"{API}/sendVideo",
+                data={
+                    "chat_id": chat_id,
+                    "caption": caption[:1000],
+                    "supports_streaming": "true",
+                },
+                files={"video": (path.name, fh, "video/mp4")},
+                timeout=300,
+            )
+        if resp.status_code != 200:
+            log.warning("sendVideo failed: %s", resp.text[:200])
+            await _send(client, chat_id, f"🎬 {caption}")
+    except Exception as exc:  # noqa: BLE001
+        log.warning("sendVideo error: %s", exc)
+        await _send(client, chat_id, f"🎬 {caption}")
 
 
 def _cleanup_pending(p: dict | None) -> None:
@@ -192,6 +223,142 @@ async def _prepare(client: httpx.AsyncClient, chat_id: int, url: str) -> None:
         reminder.cancel()
 
 
+async def _prepare_clips(
+    client: httpx.AsyncClient, chat_id: int, url: str
+) -> None:
+    reminder = asyncio.create_task(_slow_notice(client, chat_id))
+    workdir = config.WORK_DIR / uuid.uuid4().hex
+    try:
+        await _send(
+            client,
+            chat_id,
+            "🔎 Analyzing the video for the most replayed moments…",
+        )
+        info = await asyncio.wait_for(
+            asyncio.to_thread(clipper.analyze, url, 5), timeout=180
+        )
+        candidates = info["candidates"]
+        await _send(
+            client,
+            chat_id,
+            f"Found {len(candidates)} candidates. Downloading previews — "
+            "this can take a few minutes…",
+        )
+
+        results: list[dict] = []
+        for number, cand in enumerate(candidates, 1):
+            try:
+                path = await asyncio.wait_for(
+                    asyncio.to_thread(
+                        clipper.download_clip, url, workdir, cand["start"], cand["end"]
+                    ),
+                    timeout=config.DOWNLOAD_TIMEOUT,
+                )
+            except Exception as exc:  # noqa: BLE001
+                log.warning("clip %s failed: %s", number, exc)
+                continue
+            served, served_url = _serve(path, ".mp4")
+            if cand.get("score") is not None:
+                label = f"Clip {number} · {cand['score']}% most-replayed"
+            else:
+                label = f"Clip {number} · {cand.get('reason') or 'suggested'}"
+            label += (
+                f" · {clipper.mmss(cand['start'])}–{clipper.mmss(cand['end'])}"
+            )
+            await _send_video(client, chat_id, served, label)
+            results.append(
+                {
+                    "reel_file": str(served),
+                    "reel_url": served_url,
+                    "label": label,
+                }
+            )
+
+        if not results:
+            await _send(
+                client, chat_id, "❌ Couldn't download any previews. Try another link."
+            )
+            return
+
+        _clip_choices[chat_id] = {
+            "url": url,
+            "title": info.get("title") or "",
+            "workdir": str(workdir),
+            "choices": results,
+        }
+        await _send(
+            client,
+            chat_id,
+            f"Reply with the number of the clip to post (1–{len(results)}).",
+        )
+    except clipper.ClipError as exc:
+        await _send(client, chat_id, f"❌ {exc}")
+    except Exception as exc:  # noqa: BLE001
+        log.exception("clip preparation failed")
+        await _send(client, chat_id, f"❌ Couldn't analyze that video:\n{exc}")
+    finally:
+        reminder.cancel()
+
+
+async def _finalize_clip(
+    client: httpx.AsyncClient,
+    chat_id: int,
+    state: dict,
+    chosen: dict,
+    options: list[dict],
+    index: int,
+) -> None:
+    try:
+        await _send(client, chat_id, f"🎬 Preparing {chosen['label']}…")
+        src = Path(chosen["reel_file"])
+        workdir = Path(state["workdir"])
+        out = await asyncio.to_thread(clipper.to_vertical, src, workdir / "vertical.mp4")
+        if out != src:
+            served, served_url = _serve(out, ".mp4")
+            src.unlink(missing_ok=True)
+        else:
+            served, served_url = src, chosen["reel_url"]
+
+        for i, opt in enumerate(options):
+            if i != index:
+                try:
+                    Path(opt["reel_file"]).unlink(missing_ok=True)
+                except Exception:  # noqa: BLE001
+                    pass
+
+        story_file = story_url = None
+        if config.INSTAGRAM_ENABLED and config.POST_STORY:
+            # The clip is already vertical, so the same file works as a Story.
+            story_file, story_url = str(served), served_url
+
+        cap = caption_svc.fixed_only({"title": state["title"]})
+        prepared = {
+            "state": "awaiting_title",
+            "chat_id": chat_id,
+            "workdir": str(workdir),
+            "reel_file": str(served),
+            "reel_url": served_url,
+            "story_file": story_file,
+            "story_url": story_url,
+            "caption": cap["full"],
+            "title": "",
+            "default_title": (state["title"] or "").strip()[:100] or "Kitiboo 😺",
+            "hashtags": cap["hashtags"],
+            "source_url": state["url"],
+        }
+        _pending[chat_id] = prepared
+        await _send(
+            client,
+            chat_id,
+            f"✅ Selected {chosen['label']}.\n\n"
+            "🏷️ Send me the title for the YouTube Short.\n"
+            f"Or send /skip to use: {prepared['default_title']}",
+        )
+    except Exception as exc:  # noqa: BLE001
+        log.exception("clip finalize failed")
+        await _send(client, chat_id, f"❌ Couldn't prepare that clip:\n{exc}")
+
+
 async def _schedule(
     client: httpx.AsyncClient, chat_id: int, when: datetime, prepared: dict
 ) -> None:
@@ -263,8 +430,16 @@ async def run_bot() -> None:
 
                     if low == "/cancel":
                         pending = _pending.pop(chat_id, None)
+                        choices = _clip_choices.pop(chat_id, None)
                         if pending:
                             _cleanup_pending(pending)
+                        if choices:
+                            for opt in choices.get("choices", []):
+                                try:
+                                    Path(opt["reel_file"]).unlink(missing_ok=True)
+                                except Exception:  # noqa: BLE001
+                                    pass
+                        if pending or choices:
                             await _send(client, chat_id, "🛑 Cancelled the pending clip.")
                         else:
                             await _send(client, chat_id, "Nothing is waiting for a time.")
@@ -305,12 +480,66 @@ async def run_bot() -> None:
                         )
                         continue
 
+                    if low.startswith("/clip"):
+                        match = URL_RE.search(text)
+                        if not match:
+                            await _send(
+                                client,
+                                chat_id,
+                                "Send it like this:\n"
+                                "/clip https://www.youtube.com/watch?v=...",
+                            )
+                            continue
+                        old = _pending.pop(chat_id, None)
+                        if old:
+                            _cleanup_pending(old)
+                        stale = _clip_choices.pop(chat_id, None)
+                        if stale:
+                            for opt in stale.get("choices", []):
+                                try:
+                                    Path(opt["reel_file"]).unlink(missing_ok=True)
+                                except Exception:  # noqa: BLE001
+                                    pass
+                        asyncio.create_task(
+                            _prepare_clips(
+                                client, chat_id, match.group(0).rstrip(").,]")
+                            )
+                        )
+                        continue
+
+                    # Picking a preview from /clip.
+                    state = _clip_choices.get(chat_id)
+                    if state and low.isdigit():
+                        index = int(low) - 1
+                        options = state["choices"]
+                        if not 0 <= index < len(options):
+                            await _send(
+                                client,
+                                chat_id,
+                                f"Pick a number from 1 to {len(options)}.",
+                            )
+                            continue
+                        _clip_choices.pop(chat_id, None)
+                        asyncio.create_task(
+                            _finalize_clip(
+                                client, chat_id, state, options[index], options, index
+                            )
+                        )
+                        continue
+
                     urls = URL_RE.findall(text)
 
                     if urls:
                         old = _pending.pop(chat_id, None)
                         if old:
                             _cleanup_pending(old)
+                        stale = _clip_choices.pop(chat_id, None)
+                        if stale:
+                            for opt in stale.get("choices", []):
+                                try:
+                                    Path(opt["reel_file"]).unlink(missing_ok=True)
+                                except Exception:  # noqa: BLE001
+                                    pass
                         _pending[chat_id] = {"state": "preparing", "chat_id": chat_id}
                         url = urls[0].rstrip(").,]>")
                         asyncio.create_task(_prepare(client, chat_id, url))
