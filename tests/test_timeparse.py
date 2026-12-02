@@ -4,6 +4,7 @@ from __future__ import annotations
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -35,11 +36,12 @@ def main() -> None:
     check("12pm -> 12:00", dt is not None and dt.hour == 12)
 
     dt = parse_when("tomorrow 9am", TZ)
-    tomorrow = (datetime.now() + timedelta(days=1)).date()
+    now_tz = datetime.now(ZoneInfo(TZ))
+    tomorrow = (now_tz + timedelta(days=1)).date()
     check("tomorrow 9am -> tomorrow", dt is not None and dt.date() == tomorrow)
 
     dt = parse_when("today 9am", TZ)
-    check("today 9am -> today", dt is not None and dt.date() == datetime.now().date())
+    check("today 9am -> today", dt is not None and dt.date() == now_tz.date())
 
     dt = parse_when("in 2 hours", TZ)
     check(

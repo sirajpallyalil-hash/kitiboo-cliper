@@ -53,7 +53,9 @@ def download(url: str, workdir: Path) -> dict:
 
     opts: dict = {
         "outtmpl": str(workdir / "source.%(ext)s"),
-        "format": "bv*+ba/b",
+        # Prefer a single ready-to-post MP4 (already H.264/AAC) so we can skip
+        # the expensive re-encode on Render's slow free CPU.
+        "format": "b[ext=mp4]/bv*+ba/b",
         "merge_output_format": "mp4",
         "noplaylist": True,
         "quiet": True,
