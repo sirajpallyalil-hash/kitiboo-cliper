@@ -1,6 +1,6 @@
 # Kitiboo Cliper 🐱
 
-Send a video link to a Telegram bot → it downloads the clip, writes a caption with AI, and posts it to:
+Send a video link to a Telegram bot → it downloads the clip, asks you for the YouTube title, and posts it to:
 
 - **Instagram** as a Reel
 - **Instagram** as a Story (9:16 letterboxed, optional)
@@ -15,7 +15,8 @@ Runs on Render's free tier (no credit card), kept awake with a free uptime pinge
 ```
 Telegram link ──► bot (Render / Docker)
                     ├─ yt-dlp downloads the clip
-                    ├─ Gemini (or OCR fallback) writes title + caption + hashtags
+                    ├─ uses your fixed caption (app/fixed_caption.txt)
+                    ├─ asks you: "Send me the title for the YouTube Short"
                     ├─ serves the clip at  https://<app>.onrender.com/media/...  (public)
                     ├─ asks you: "What time should I post it?"
                     ├─ waits until that time
@@ -25,7 +26,8 @@ Telegram link ──► bot (Render / Docker)
                     └─ replies with the post links
 ```
 
-**Scheduling:** after you send a link, the bot prepares the clip and asks for a time.
+**Scheduling:** after you send a link, the bot downloads the clip, asks for the
+YouTube title (send `/skip` to use the clip's own title), then asks for a time.
 Reply with `6pm`, `18:30`, `tomorrow 9am`, or `2026-12-05 21:00`. It then posts
 automatically at that time and messages you the links.
 
@@ -33,7 +35,7 @@ Instagram's API needs a **public video URL**, which is why the service hosts eac
 
 **Commands:**
 - `/scheduled` – list upcoming posts
-- `/cancel` – drop the clip waiting for a time
+- `/cancel` – drop the clip waiting for a title or time
 - `/clearschedule` – delete all scheduled posts
 
 ---
@@ -122,17 +124,13 @@ The bot will refuse anyone not matching one of those.
 
 ## 4. Captions and YouTube titles
 
-By default the bot uses **one fixed caption for every post** (edit `app/fixed_caption.txt`)
-and generates a **different YouTube hook title for each video** with AI.
+- The **caption** is one fixed text for every post: edit `app/fixed_caption.txt`.
+- The **YouTube title** is typed by you each time: after a link is downloaded the bot
+  asks for it. Send `/skip` to use the clip's original title instead.
+- No AI key is required for this flow.
 
-1. Get a free key: <https://aistudio.google.com/apikey>.
-2. Set `GEMINI_API_KEY` — used only for the per-video title.
-
-Without a key, the title falls back to the original clip's title.
-
-Want fully AI-written captions too? Set `USE_FIXED_CAPTION=false`; then the AI writes the
-caption, hashtags and title for each clip. Without a key it falls back to **Tesseract OCR**
-on the video frames and builds a template caption.
+`GEMINI_API_KEY` / `USE_FIXED_CAPTION` remain available for optional AI captions, but the
+normal bot flow does not use them.
 
 ---
 

@@ -246,6 +246,16 @@ def _fixed_result(meta: dict) -> dict | None:
     }
 
 
+def fixed_only(meta: dict) -> dict:
+    """Return the fixed caption without any AI work (title left for the user)."""
+    fixed = _fixed_result(meta)
+    if fixed:
+        fixed["title"] = ""
+        return fixed
+    text = _fallback([], meta)["caption"]
+    return {"title": "", "caption": text, "hashtags": DEFAULT_TAGS, "full": text}
+
+
 async def generate(video_path: Path, meta: dict, workdir: Path) -> dict:
     """Return {'title', 'caption', 'hashtags', 'full'} for the clip."""
     if config.USE_FIXED_CAPTION:

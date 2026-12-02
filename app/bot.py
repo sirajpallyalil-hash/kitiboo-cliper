@@ -27,12 +27,13 @@ _pending: dict[int, dict] = {}
 HELP = (
     "🐱 Kitiboo Cliper\n\n"
     "1. Send a video link (Instagram, TikTok, YouTube or Facebook).\n"
-    "2. I download it and write a caption.\n"
+    "2. I download it and ask you for the YouTube title.\n"
     "3. Tell me the time to post, e.g. 6pm, 18:30, or 'tomorrow 9am'.\n"
     "4. I post it as an Instagram Reel (+ Story) and a YouTube Short.\n\n"
+    "The caption is the fixed one from app/fixed_caption.txt.\n\n"
     "Commands:\n"
     "/scheduled – show upcoming posts\n"
-    "/cancel – cancel the clip waiting for a time\n"
+    "/cancel – cancel the clip waiting for a title or time\n"
     "/clearschedule – delete all scheduled posts\n"
     "/help – this message"
 )
@@ -126,9 +127,9 @@ async def _prepare(client: httpx.AsyncClient, chat_id: int, url: str) -> None:
             ) from exc
         log.info("downloaded %s", meta["path"])
 
-        await _send(client, chat_id, "🎬 Downloaded. Writing the caption…")
+        await _send(client, chat_id, "🎬 Downloaded.")
         src = Path(meta["path"])
-        cap = await caption_svc.generate(src, meta, workdir)
+        cap = caption_svc.fixed_only(meta)
 
         if config.INSTAGRAM_ENABLED and not config.PUBLIC_BASE_URL:
             await _send(
@@ -151,10 +152,10 @@ async def _prepare(client: httpx.AsyncClient, chat_id: int, url: str) -> None:
             except Exception as exc:  # noqa: BLE001
                 log.warning("story prep failed: %s", exc)
 
-        early_time = (_pending.get(chat_id) or {}).get("early_time")
+        default_title = (meta.get("title") or "").strip()[:100] or "Kitiboo 😺"
 
         prepared = {
-            "state": "awaiting_time",
+            "state": "awaiting_title",
             "chat_id": chat_id,
             "workdir": str(workdir),
             "reel_file": str(reel_file),
@@ -162,26 +163,19 @@ async def _prepare(client: httpx.AsyncClient, chat_id: int, url: str) -> None:
             "story_file": str(story_file) if story_file else None,
             "story_url": story_url,
             "caption": cap["full"],
-            "title": cap["title"],
+            "title": "",
+            "default_title": default_title,
             "hashtags": cap["hashtags"],
             "source_url": url,
         }
         _pending[chat_id] = prepared
 
-        if early_time:
-            when = parse_when(early_time, config.TIMEZONE)
-            if when:
-                _pending.pop(chat_id, None)
-                await _schedule(client, chat_id, when, prepared)
-                return
-
         await _send(
             client,
             chat_id,
-            "✅ Clip ready and captioned.\n\n"
-            f"🏷️ YouTube title: {cap['title']}\n\n"
-            "What time should I post it?\n"
-            "Examples: 6pm · 18:30 · tomorrow 9am",
+            "✅ Clip downloaded and ready.\n\n"
+            "🏷️ Send me the title for the YouTube Short.\n"
+            f"Or send /skip to use: {default_title}",
         )
 
     except downloader.DownloadError as exc:
@@ -317,6 +311,30 @@ async def run_bot() -> None:
                                 chat_id,
                                 "Got it — I'll schedule it for that time as soon as "
                                 "the clip finishes downloading.",
+                            )
+                            continue
+
+                        if pending.get("state") == "awaiting_title":
+                            title = pending.get("default_title") or "Kitiboo 😺"
+                            if low != "/skip":
+                                title = re.sub(r"\s+", " ", text).strip()[:100]
+                            pending["title"] = title
+                            pending["state"] = "awaiting_time"
+
+                            early = pending.get("early_time")
+                            if early:
+                                when = parse_when(early, config.TIMEZONE)
+                                if when:
+                                    _pending.pop(chat_id, None)
+                                    await _schedule(client, chat_id, when, pending)
+                                    continue
+
+                            await _send(
+                                client,
+                                chat_id,
+                                f"🏷️ Title: {title}\n\n"
+                                "What time should I post it?\n"
+                                "Examples: 6pm · 18:30 · tomorrow 9am",
                             )
                             continue
 
