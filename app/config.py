@@ -40,8 +40,9 @@ TIMEZONE = os.getenv("TIMEZONE", "Asia/Kolkata").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
 
-# Use one fixed caption for every post (no AI/OCR). Edit app/fixed_caption.txt.
-USE_FIXED_CAPTION = _bool("USE_FIXED_CAPTION", True)
+# true = same caption for every post (edit app/fixed_caption.txt).
+# false = a new AI caption for every video (needs GEMINI_API_KEY).
+USE_FIXED_CAPTION = _bool("USE_FIXED_CAPTION", False)
 FIXED_CAPTION_FILE = Path(
     os.getenv("FIXED_CAPTION_FILE", str(BASE_DIR / "app" / "fixed_caption.txt"))
 )

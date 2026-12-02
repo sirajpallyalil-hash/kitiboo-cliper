@@ -33,11 +33,13 @@ DEFAULT_TAGS = [
     "#kitiboo",
 ]
 
-PROMPT = """You write social media captions for a cute & funny cat Instagram/YouTube Shorts page.
-Look at the video frames and write:
-- "title": a short, punchy title (max 70 characters) - the on-screen hook style.
-- "caption": 1-2 sentences, funny or relatable, ending with a question or call to action.
-- "hashtags": 12-18 relevant hashtags (each starting with #), no spaces.
+PROMPT = """You write captions for the cat page Kitiboo (@kitibooo) on Instagram Reels and YouTube Shorts.
+Look at the video frames and describe what actually happens in THIS video.
+Write:
+- "title": a short, punchy hook (max 70 characters).
+- "caption": 1-3 short lines that are specific to this clip, funny or relatable, ending with a call to action like "Follow @kitibooo for daily cat fun 🐾".
+- "hashtags": 15-20 relevant hashtags (each starting with #, no spaces), always including #kitiboo and #catsofinstagram.
+Everything must fit the video you see - never reuse a generic caption.
 Reply with ONLY valid JSON using those three keys, no markdown."""
 
 
