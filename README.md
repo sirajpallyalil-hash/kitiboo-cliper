@@ -120,7 +120,13 @@ The bot will refuse anyone not matching one of those.
 
 ---
 
-## 4. AI captions (free)
+## 4. Captions
+
+By default the bot uses **one fixed caption for every post**, so no AI key is needed.
+Edit `app/fixed_caption.txt` (or point `FIXED_CAPTION_FILE` at your own file) to change it.
+The text is posted as-is, hashtags included.
+
+Prefer AI-written captions instead? Set `USE_FIXED_CAPTION=false`, then:
 
 1. Get a free key: <https://aistudio.google.com/apikey>.
 2. Set `GEMINI_API_KEY`.
@@ -175,7 +181,9 @@ For Instagram locally you also need a public URL (`PUBLIC_BASE_URL`) — use a t
 | `TELEGRAM_ALLOWED_USER_ID` | one of these | your numeric id |
 | `TELEGRAM_ALLOWED_USERNAME` | one of these | e.g. `sirajyousaf` (no @) |
 | `TIMEZONE` | no | IANA name, default `Asia/Karachi` |
-| `GEMINI_API_KEY` | no | free AI captions; OCR fallback without it |
+| `USE_FIXED_CAPTION` | no | `true` = same caption for every post |
+| `FIXED_CAPTION_FILE` | no | path to the caption text (default `app/fixed_caption.txt`) |
+| `GEMINI_API_KEY` | no | AI captions only when `USE_FIXED_CAPTION=false` |
 | `IG_USER_ID` | yes | from `refresh_meta_token.py` |
 | `META_ACCESS_TOKEN` | yes | long-lived Page token |
 | `META_APP_ID` / `META_APP_SECRET` | helper only | token script |

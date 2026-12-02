@@ -193,8 +193,47 @@ def _credit(meta: dict) -> str:
     return ""
 
 
+def _read_fixed() -> str:
+    """Return the fixed caption text, or "" if it can't be read."""
+    try:
+        return config.FIXED_CAPTION_FILE.read_text(encoding="utf-8").strip()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("fixed caption unavailable: %s", exc)
+        return ""
+
+
+def _tag_list(text: str) -> list[str]:
+    return _clean_tags(re.findall(r"#\w+", text))
+
+
+def _fixed_result(meta: dict) -> dict | None:
+    text = _read_fixed()
+    if not text:
+        return None
+
+    # The fixed text already contains the hashtags, so `full` is just the text.
+    hashtags = _tag_list(text) or DEFAULT_TAGS
+
+    title = (meta.get("title") or "").strip()[:70]
+    if not title:
+        title = "Kitiboo 😺"
+
+    return {
+        "title": title,
+        "caption": text,
+        "hashtags": hashtags,
+        "full": text,
+    }
+
+
 async def generate(video_path: Path, meta: dict, workdir: Path) -> dict:
     """Return {'title', 'caption', 'hashtags', 'full'} for the clip."""
+    if config.USE_FIXED_CAPTION:
+        fixed = _fixed_result(meta)
+        if fixed:
+            log.info("using fixed caption")
+            return fixed
+
     frames = video.extract_frames(video_path, workdir, count=3)
     raw = await _gemini(frames, meta)
     data = _parse(raw, frames, meta)

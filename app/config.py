@@ -21,6 +21,7 @@ def _int(name: str, default: int) -> int:
 
 
 # --- paths ---------------------------------------------------------------
+BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.getenv("DATA_DIR", "./data")).resolve()
 MEDIA_DIR = DATA_DIR / "media"
 WORK_DIR = DATA_DIR / "work"
@@ -38,6 +39,12 @@ TIMEZONE = os.getenv("TIMEZONE", "Asia/Karachi").strip()
 # --- ai ------------------------------------------------------------------
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+
+# Use one fixed caption for every post (no AI/OCR). Edit app/fixed_caption.txt.
+USE_FIXED_CAPTION = _bool("USE_FIXED_CAPTION", True)
+FIXED_CAPTION_FILE = Path(
+    os.getenv("FIXED_CAPTION_FILE", str(BASE_DIR / "app" / "fixed_caption.txt"))
+)
 
 # --- instagram -----------------------------------------------------------
 IG_USER_ID = os.getenv("IG_USER_ID", "").strip()
