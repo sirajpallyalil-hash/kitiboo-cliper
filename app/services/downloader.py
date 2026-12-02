@@ -83,6 +83,11 @@ def friendly_error(exc: Exception | None) -> str:
 
 def cookiefile() -> tuple[str | None, bool]:
     """Return (path, is_temp) for the configured cookies file, if any."""
+    # 1) A cookies.txt sent to the bot in Telegram (freshest, easiest to update).
+    uploaded = config.DATA_DIR / "cookies.txt"
+    if uploaded.exists() and uploaded.stat().st_size > 0:
+        return str(uploaded), False
+    # 2) A Render secret file, e.g. /etc/secrets/youtube-cookies.txt.
     if config.COOKIES_FILE:
         path = Path(config.COOKIES_FILE)
         if path.exists():

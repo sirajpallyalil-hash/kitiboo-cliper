@@ -58,20 +58,24 @@ nothing cropped) before it is posted.
 ### If YouTube says "Sign in to confirm you're not a bot"
 
 YouTube blocks most datacenter IPs (Render, Railway, VPS). The bot first retries with
-several player clients automatically; if all fail, it needs **your YouTube cookies**:
+several player clients automatically; if all fail, it needs **your YouTube cookies**.
+
+**Easiest way — send the file to the bot:**
 
 1. Install the browser extension **"Get cookies.txt LOCALLY"** (Chrome/Edge) or
    **"cookies.txt"** (Firefox).
 2. Open <https://www.youtube.com> while signed in → extension → **Export** →
    save as `youtube-cookies.txt`.
-3. Render → your service → **Environment** → **Secret Files** → **Add Secret File**:
-   - filename `youtube-cookies.txt`, contents = the exported file.
-4. Add env var `COOKIES_FILE=/etc/secrets/youtube-cookies.txt` → **Save**.
-5. Check `https://<app>.onrender.com/health` shows `"cookies": true`.
+3. In Telegram, send that file to the bot as a **document** (paperclip → File).
+4. The bot replies "✅ Cookies saved" — resend your video link. Done.
 
-Alternative without a secret file: run
-`python scripts/make_cookies_b64.py youtube-cookies.txt` and paste the output as
-`COOKIES_B64`.
+Cookies sent this way live on the container and are lost on a redeploy; just send the
+file again if YouTube starts blocking after an update.
+
+**Alternative — Render secret file:** add `youtube-cookies.txt` under
+**Environment → Secret Files** and set `COOKIES_FILE=/etc/secrets/youtube-cookies.txt`.
+Or run `python scripts/make_cookies_b64.py youtube-cookies.txt` and paste the output
+as `COOKIES_B64`.
 
 Cookies are also used by `/clip`. They expire eventually (or when you log out); if the
 block returns, export a fresh file. Prefer a spare Google account rather than your main one.

@@ -36,6 +36,7 @@ HELP = (
     "3. Tell me the time to post, e.g. 6pm, 18:30, or 'tomorrow 9am'.\n"
     "4. I post it as an Instagram Reel (+ Story) and a YouTube Short.\n\n"
     "The caption is the fixed one from app/fixed_caption.txt.\n\n"
+    "YouTube says \"not a bot\"? Send me your cookies.txt file as a document.\n\n"
     "Commands:\n"
     "/clip <link> – find the best 1-min moments in a long video\n"
     "/status – what is connected\n"
@@ -385,6 +386,64 @@ async def _schedule(
     )
 
 
+async def _handle_document(
+    client: httpx.AsyncClient, chat_id: int, document: dict
+) -> None:
+    """Accept a cookies.txt file sent to the bot and store it for downloads."""
+    name = (document.get("file_name") or "").lower()
+    size = int(document.get("file_size") or 0)
+    if size > 2 * 1024 * 1024:
+        await _send(
+            client, chat_id, "That file is too big — cookies.txt is only a few KB."
+        )
+        return
+    if name and not (name.endswith(".txt") or "cookie" in name):
+        await _send(
+            client,
+            chat_id,
+            "Send me a cookies.txt file exported with a browser extension.",
+        )
+        return
+
+    try:
+        meta = (
+            await client.get(
+                f"{API}/getFile", params={"file_id": document["file_id"]}
+            )
+        ).json()
+        if not meta.get("ok"):
+            raise RuntimeError(meta.get("description") or "getFile failed")
+        remote = meta["result"]["file_path"]
+        resp = await client.get(
+            f"https://api.telegram.org/file/bot{config.TELEGRAM_BOT_TOKEN}/{remote}"
+        )
+        raw = resp.content
+    except Exception as exc:  # noqa: BLE001
+        log.warning("cookie upload failed: %s", exc)
+        await _send(client, chat_id, f"❌ Couldn't read that file:\n{exc}")
+        return
+
+    if b"Netscape HTTP Cookie File" not in raw and b".youtube.com" not in raw:
+        await _send(
+            client,
+            chat_id,
+            "That doesn't look like a cookies.txt file. Export it with the "
+            '"Get cookies.txt LOCALLY" extension while signed in to YouTube.',
+        )
+        return
+
+    config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    dest = config.DATA_DIR / "cookies.txt"
+    dest.write_bytes(raw)
+    log.info("saved YouTube cookies (%s bytes)", len(raw))
+    await _send(
+        client,
+        chat_id,
+        "✅ Cookies saved. Send your video link again — YouTube downloads "
+        "should work now.",
+    )
+
+
 # --------------------------------------------------------------------------
 # main loop
 # --------------------------------------------------------------------------
@@ -433,8 +492,7 @@ async def run_bot() -> None:
                     message = update.get("message") or {}
                     chat_id = (message.get("chat") or {}).get("id")
                     user = message.get("from") or {}
-                    text = (message.get("text") or "").strip()
-                    if not chat_id or not text:
+                    if not chat_id:
                         continue
 
                     if not _allowed(user):
@@ -444,6 +502,15 @@ async def run_bot() -> None:
                             "⛔ Not authorised. Set TELEGRAM_ALLOWED_USER_ID "
                             "or TELEGRAM_ALLOWED_USERNAME.",
                         )
+                        continue
+
+                    document = message.get("document")
+                    if document:
+                        await _handle_document(client, chat_id, document)
+                        continue
+
+                    text = (message.get("text") or "").strip()
+                    if not text:
                         continue
 
                     low = text.lower().strip()
@@ -477,6 +544,7 @@ async def run_bot() -> None:
                             "Telegram: ✅\n"
                             f"Instagram: {'✅ Reel + Story' if config.INSTAGRAM_ENABLED else '❌ not configured'}\n"
                             f"YouTube: {'✅ Shorts' if config.YOUTUBE_ENABLED else '❌ not configured'}\n"
+                            f"YouTube cookies: {'✅ saved' if (config.DATA_DIR / 'cookies.txt').exists() else '❌ send cookies.txt to fix blocks'}\n"
                             f"Story after Reel: {'on' if config.POST_STORY else 'off'}\n"
                             f"Timezone: {config.TIMEZONE}\n"
                             f"Dry run: {config.DRY_RUN}",

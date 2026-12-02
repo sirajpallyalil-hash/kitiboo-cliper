@@ -93,7 +93,11 @@ def health() -> dict:
         "timezone": config.TIMEZONE,
         "gemini": bool(config.GEMINI_API_KEY),
         "fixed_caption": config.USE_FIXED_CAPTION,
-        "cookies": bool(config.COOKIES_FILE or config.COOKIES_B64),
+        "cookies": bool(
+            config.COOKIES_FILE
+            or config.COOKIES_B64
+            or (config.DATA_DIR / "cookies.txt").exists()
+        ),
         "cookies_file": bool(
             config.COOKIES_FILE and Path(config.COOKIES_FILE).exists()
         ),
