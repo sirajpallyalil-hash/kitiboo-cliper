@@ -47,20 +47,41 @@ def _base_opts() -> dict:
     }
 
 
-def analyze(url: str, count: int = 5) -> dict:
-    """Return metadata plus ranked candidate windows (start/end seconds)."""
+def _extract(url: str, download: bool = False, extra: dict | None = None) -> dict:
+    """Extract info (optionally downloading) trying several YouTube clients."""
     opts = _base_opts()
+    if extra:
+        opts.update(extra)
     cookie, cookie_is_temp = downloader.cookiefile()
     if cookie:
         opts["cookiefile"] = cookie
+
+    last: Exception | None = None
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(url, download=False)
-    except Exception as exc:  # noqa: BLE001
-        raise ClipError(str(exc)) from exc
+        for attempt in downloader.attempt_options(opts, url):
+            client = (
+                (attempt.get("extractor_args") or {})
+                .get("youtube", {})
+                .get("player_client")
+            )
+            try:
+                with yt_dlp.YoutubeDL(attempt) as ydl:
+                    info = ydl.extract_info(url, download=download)
+                if client:
+                    log.info("clip: works with client=%s", client)
+                return info
+            except Exception as exc:  # noqa: BLE001
+                last = exc
+                log.warning("clip attempt client=%s failed: %s", client or "default", exc)
+        raise ClipError(downloader.friendly_error(last))
     finally:
         if cookie and cookie_is_temp:
             Path(cookie).unlink(missing_ok=True)
+
+
+def analyze(url: str, count: int = 5) -> dict:
+    """Return metadata plus ranked candidate windows (start/end seconds)."""
+    info = _extract(url, download=False)
 
     duration = float(info.get("duration") or 0)
     if duration and duration < 70:
@@ -172,32 +193,20 @@ def download_clip(url: str, workdir: Path, start: float, end: float) -> Path:
     """Download just [start, end] seconds of the video."""
     workdir.mkdir(parents=True, exist_ok=True)
     stem = f"clip_{int(start)}"
-    opts = _base_opts()
-    opts.update(
-        {
-            "outtmpl": str(workdir / f"{stem}.%(ext)s"),
-            # 720p keeps previews small enough for Telegram and fast to fetch.
-            "format": (
-                "b[height<=720][ext=mp4]/bv*[height<=720]+ba/b[height<=720]/b"
-            ),
-            "merge_output_format": "mp4",
-            "retries": 1,
-            "download_ranges": download_range_func(None, [(start, end)]),
-            "force_keyframes_at_cuts": True,
-            "max_filesize": config.MAX_VIDEO_MB * 1024 * 1024,
-        }
-    )
-    cookie, cookie_is_temp = downloader.cookiefile()
-    if cookie:
-        opts["cookiefile"] = cookie
+    extra = {
+        "outtmpl": str(workdir / f"{stem}.%(ext)s"),
+        # 720p keeps previews small enough for Telegram and fast to fetch.
+        "format": "b[height<=720][ext=mp4]/bv*[height<=720]+ba/b[height<=720]/b",
+        "merge_output_format": "mp4",
+        "retries": 1,
+        "download_ranges": download_range_func(None, [(start, end)]),
+        "force_keyframes_at_cuts": True,
+        "max_filesize": config.MAX_VIDEO_MB * 1024 * 1024,
+    }
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            ydl.extract_info(url, download=True)
-    except Exception as exc:  # noqa: BLE001
+        _extract(url, download=True, extra=extra)
+    except ClipError as exc:
         raise ClipError(f"could not download that section: {exc}") from exc
-    finally:
-        if cookie and cookie_is_temp:
-            Path(cookie).unlink(missing_ok=True)
 
     files = [p for p in workdir.glob(f"{stem}.*") if p.is_file()]
     if not files:

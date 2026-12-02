@@ -55,6 +55,27 @@ Instagram's API needs a **public video URL**, which is why the service hosts eac
 The chosen clip is converted to **9:16 with a blurred background** (full frame kept,
 nothing cropped) before it is posted.
 
+### If YouTube says "Sign in to confirm you're not a bot"
+
+YouTube blocks most datacenter IPs (Render, Railway, VPS). The bot first retries with
+several player clients automatically; if all fail, it needs **your YouTube cookies**:
+
+1. Install the browser extension **"Get cookies.txt LOCALLY"** (Chrome/Edge) or
+   **"cookies.txt"** (Firefox).
+2. Open <https://www.youtube.com> while signed in → extension → **Export** →
+   save as `youtube-cookies.txt`.
+3. Render → your service → **Environment** → **Secret Files** → **Add Secret File**:
+   - filename `youtube-cookies.txt`, contents = the exported file.
+4. Add env var `COOKIES_FILE=/etc/secrets/youtube-cookies.txt` → **Save**.
+5. Check `https://<app>.onrender.com/health` shows `"cookies": true`.
+
+Alternative without a secret file: run
+`python scripts/make_cookies_b64.py youtube-cookies.txt` and paste the output as
+`COOKIES_B64`.
+
+Cookies are also used by `/clip`. They expire eventually (or when you log out); if the
+block returns, export a fresh file. Prefer a spare Google account rather than your main one.
+
 ---
 
 ## Start now without Instagram

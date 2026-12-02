@@ -18,12 +18,67 @@ class DownloadError(RuntimeError):
     pass
 
 
+# YouTube sometimes blocks datacenter IPs ("Sign in to confirm you're not a
+# bot"). Different player clients are blocked at different rates, so we try
+# them in order. Anything after the first entry is a fallback.
+YOUTUBE_CLIENTS = (
+    "default",
+    "tv_embedded",
+    "web_embedded",
+    "android_vr",
+    "ios",
+    "mweb",
+    "web_safari",
+)
+
+
 def _host_allowed(url: str) -> bool:
     try:
         host = (urlparse(url).hostname or "").lower()
     except Exception:  # noqa: BLE001
         return False
     return any(host == h or host.endswith("." + h) for h in config.ALLOWED_HOSTS)
+
+
+def is_youtube(url: str) -> bool:
+    try:
+        host = (urlparse(url).hostname or "").lower()
+    except Exception:  # noqa: BLE001
+        return False
+    return host == "youtu.be" or host.endswith("youtube.com")
+
+
+def attempt_options(opts: dict, url: str) -> list[dict]:
+    """Return the yt-dlp option dicts to try, in order."""
+    if not is_youtube(url):
+        return [opts]
+    out: list[dict] = []
+    for client in YOUTUBE_CLIENTS:
+        attempt = dict(opts)
+        if client != "default":
+            attempt["extractor_args"] = {"youtube": {"player_client": [client]}}
+        out.append(attempt)
+    return out
+
+
+def friendly_error(exc: Exception | None) -> str:
+    """Turn a raw yt-dlp error into something the bot's owner can act on."""
+    msg = str(exc or "unknown error")
+    low = msg.lower()
+    if "sign in to confirm" in low or "not a bot" in low:
+        return (
+            "YouTube is blocking this server's IP (\"confirm you're not a bot\").\n\n"
+            "Fix (one time): export YouTube cookies and upload them to Render —\n"
+            "Environment → Secret Files → youtube-cookies.txt, then set\n"
+            "COOKIES_FILE=/etc/secrets/youtube-cookies.txt."
+        )
+    if "private video" in low:
+        return "That video is private."
+    if "video unavailable" in low:
+        return "That video is unavailable."
+    if "members-only" in low:
+        return "That video is members-only."
+    return msg
 
 
 def cookiefile() -> tuple[str | None, bool]:
@@ -81,14 +136,33 @@ def download(url: str, workdir: Path) -> dict:
 
     try:
         log.info("downloading %s", url)
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(url, download=True)
-            if info.get("_type") == "playlist":
-                info = info["entries"][0]
-            path = Path(ydl.prepare_filename(info))
+        info = None
+        path: Path | None = None
+        last_exc: Exception | None = None
+        for attempt in attempt_options(opts, url):
+            client = (
+                (attempt.get("extractor_args") or {})
+                .get("youtube", {})
+                .get("player_client")
+            )
+            try:
+                with yt_dlp.YoutubeDL(attempt) as ydl:
+                    info = ydl.extract_info(url, download=True)
+                    if info.get("_type") == "playlist":
+                        info = info["entries"][0]
+                    path = Path(ydl.prepare_filename(info))
+                log.info("downloaded with client=%s", client or "default")
+                break
+            except Exception as exc:  # noqa: BLE001
+                last_exc = exc
+                log.warning("attempt client=%s failed: %s", client or "default", exc)
+        if info is None or path is None:
+            raise DownloadError(friendly_error(last_exc))
+    except DownloadError:
+        raise
     except Exception as exc:  # noqa: BLE001
         log.warning("download failed: %s", exc)
-        raise DownloadError(str(exc)) from exc
+        raise DownloadError(friendly_error(exc)) from exc
     finally:
         if cookie and cookie_is_temp:
             try:
