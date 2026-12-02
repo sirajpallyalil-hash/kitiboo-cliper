@@ -32,6 +32,7 @@ HELP = (
     "4. I post it as an Instagram Reel (+ Story) and a YouTube Short.\n\n"
     "The caption is the fixed one from app/fixed_caption.txt.\n\n"
     "Commands:\n"
+    "/status – what is connected\n"
     "/scheduled – show upcoming posts\n"
     "/cancel – cancel the clip waiting for a title or time\n"
     "/clearschedule – delete all scheduled posts\n"
@@ -267,6 +268,20 @@ async def run_bot() -> None:
                             await _send(client, chat_id, "🛑 Cancelled the pending clip.")
                         else:
                             await _send(client, chat_id, "Nothing is waiting for a time.")
+                        continue
+
+                    if low == "/status":
+                        await _send(
+                            client,
+                            chat_id,
+                            "⚙️ Status\n"
+                            "Telegram: ✅\n"
+                            f"Instagram: {'✅ Reel + Story' if config.INSTAGRAM_ENABLED else '❌ not configured'}\n"
+                            f"YouTube: {'✅ Shorts' if config.YOUTUBE_ENABLED else '❌ not configured'}\n"
+                            f"Story after Reel: {'on' if config.POST_STORY else 'off'}\n"
+                            f"Timezone: {config.TIMEZONE}\n"
+                            f"Dry run: {config.DRY_RUN}",
+                        )
                         continue
 
                     if low == "/scheduled":
