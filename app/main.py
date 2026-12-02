@@ -89,4 +89,6 @@ def health() -> dict:
         "public_url": bool(config.PUBLIC_BASE_URL),
         "dry_run": config.DRY_RUN,
         "timezone": config.TIMEZONE,
+        "gemini": bool(config.GEMINI_API_KEY),
+        "fixed_caption": config.USE_FIXED_CAPTION,
     }
