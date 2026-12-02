@@ -97,12 +97,36 @@ def _cleanup_pending(p: dict | None) -> None:
 # --------------------------------------------------------------------------
 # prepare + schedule
 # --------------------------------------------------------------------------
+async def _slow_notice(client: httpx.AsyncClient, chat_id: int) -> None:
+    try:
+        await asyncio.sleep(60)
+        await _send(
+            client,
+            chat_id,
+            "⏳ Still working on it — some links take a while. Hang tight…",
+        )
+    except asyncio.CancelledError:
+        pass
+
+
 async def _prepare(client: httpx.AsyncClient, chat_id: int, url: str) -> None:
     workdir = config.WORK_DIR / uuid.uuid4().hex
+    reminder = asyncio.create_task(_slow_notice(client, chat_id))
     try:
         await _send(client, chat_id, "⏳ Downloading the clip…")
-        meta = await asyncio.to_thread(downloader.download, url, workdir)
+        try:
+            meta = await asyncio.wait_for(
+                asyncio.to_thread(downloader.download, url, workdir),
+                timeout=config.DOWNLOAD_TIMEOUT,
+            )
+        except asyncio.TimeoutError as exc:
+            raise downloader.DownloadError(
+                f"Download timed out after {config.DOWNLOAD_TIMEOUT}s. Instagram often "
+                "blocks server downloads — try a TikTok/YouTube link, or set COOKIES_B64."
+            ) from exc
+        log.info("downloaded %s", meta["path"])
 
+        await _send(client, chat_id, "🎬 Downloaded. Preparing the clip…")
         src = Path(meta["path"])
         src = await asyncio.to_thread(video.ensure_compatible, src, workdir)
 
@@ -171,6 +195,8 @@ async def _prepare(client: httpx.AsyncClient, chat_id: int, url: str) -> None:
         _pending.pop(chat_id, None)
         _cleanup_pending({"workdir": str(workdir)})
         await _send(client, chat_id, f"❌ Something went wrong while preparing:\n{exc}")
+    finally:
+        reminder.cancel()
 
 
 async def _schedule(

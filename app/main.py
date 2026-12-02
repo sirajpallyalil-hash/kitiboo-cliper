@@ -5,6 +5,7 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
@@ -21,9 +22,30 @@ config.MEDIA_DIR.mkdir(parents=True, exist_ok=True)
 config.WORK_DIR.mkdir(parents=True, exist_ok=True)
 
 
+async def _keepalive() -> None:
+    """Ping our own /health so Render never sees 15 minutes of silence.
+
+    Render's free tier counts *inbound* traffic only; the bot's Telegram
+    polling is outbound, so this keeps the service from being spun down.
+    """
+    if not config.PUBLIC_BASE_URL:
+        return
+    url = f"{config.PUBLIC_BASE_URL}/health"
+    interval = max(60, config.SELF_PING_MINUTES * 60)
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            async with httpx.AsyncClient(timeout=20) as client:
+                await client.get(url)
+            log.info("keepalive ping ok")
+        except Exception as exc:  # noqa: BLE001
+            log.warning("keepalive ping failed: %s", exc)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     task: asyncio.Task | None = None
+    keepalive: asyncio.Task | None = None
     if config.TELEGRAM_BOT_TOKEN:
         task = asyncio.create_task(run_bot())
     else:
@@ -31,17 +53,20 @@ async def lifespan(app: FastAPI):
 
     if not config.PUBLIC_BASE_URL:
         log.warning("PUBLIC_BASE_URL is not set - Instagram publishing will fail")
+    else:
+        keepalive = asyncio.create_task(_keepalive())
 
     scheduler.start()
 
     yield
 
-    if task:
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
+    for running in (task, keepalive):
+        if running:
+            running.cancel()
+            try:
+                await running
+            except asyncio.CancelledError:
+                pass
 
 
 app = FastAPI(title="Kitiboo Cliper", lifespan=lifespan)

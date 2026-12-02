@@ -58,8 +58,9 @@ def download(url: str, workdir: Path) -> dict:
         "noplaylist": True,
         "quiet": True,
         "no_warnings": True,
-        "retries": 3,
-        "socket_timeout": 30,
+        "retries": 2,
+        "extractor_retries": 1,
+        "socket_timeout": 20,
         "max_filesize": config.MAX_VIDEO_MB * 1024 * 1024,
         "http_headers": {
             "User-Agent": (
@@ -73,12 +74,14 @@ def download(url: str, workdir: Path) -> dict:
         opts["cookiefile"] = cookie
 
     try:
+        log.info("downloading %s", url)
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=True)
             if info.get("_type") == "playlist":
                 info = info["entries"][0]
             path = Path(ydl.prepare_filename(info))
     except Exception as exc:  # noqa: BLE001
+        log.warning("download failed: %s", exc)
         raise DownloadError(str(exc)) from exc
     finally:
         if cookie:

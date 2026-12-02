@@ -58,6 +58,10 @@ PUBLIC_BASE_URL = (
 COOKIES_B64 = os.getenv("COOKIES_B64", "").strip()
 MAX_VIDEO_MB = _int("MAX_VIDEO_MB", 100)
 
+# Hard cap on a single download, and an internal keep-alive ping.
+DOWNLOAD_TIMEOUT = _int("DOWNLOAD_TIMEOUT", 240)
+SELF_PING_MINUTES = _int("SELF_PING_MINUTES", 10)
+
 # Simulate posting (download + caption + scheduling) without touching platforms.
 DRY_RUN = _bool("DRY_RUN", False)
 
