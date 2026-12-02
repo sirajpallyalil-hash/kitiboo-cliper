@@ -126,11 +126,8 @@ async def _prepare(client: httpx.AsyncClient, chat_id: int, url: str) -> None:
             ) from exc
         log.info("downloaded %s", meta["path"])
 
-        await _send(client, chat_id, "🎬 Downloaded. Preparing the clip…")
+        await _send(client, chat_id, "🎬 Downloaded. Writing the caption…")
         src = Path(meta["path"])
-        src = await asyncio.to_thread(video.ensure_compatible, src, workdir)
-
-        await _send(client, chat_id, "✍️ Writing the caption…")
         cap = await caption_svc.generate(src, meta, workdir)
 
         if config.INSTAGRAM_ENABLED and not config.PUBLIC_BASE_URL:
