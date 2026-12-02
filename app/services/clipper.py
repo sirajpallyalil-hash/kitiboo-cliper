@@ -13,6 +13,7 @@ import yt_dlp
 from yt_dlp.utils import download_range_func
 
 from .. import config
+from . import downloader
 
 log = logging.getLogger(__name__)
 
@@ -48,11 +49,18 @@ def _base_opts() -> dict:
 
 def analyze(url: str, count: int = 5) -> dict:
     """Return metadata plus ranked candidate windows (start/end seconds)."""
+    opts = _base_opts()
+    cookie, cookie_is_temp = downloader.cookiefile()
+    if cookie:
+        opts["cookiefile"] = cookie
     try:
-        with yt_dlp.YoutubeDL(_base_opts()) as ydl:
+        with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=False)
     except Exception as exc:  # noqa: BLE001
         raise ClipError(str(exc)) from exc
+    finally:
+        if cookie and cookie_is_temp:
+            Path(cookie).unlink(missing_ok=True)
 
     duration = float(info.get("duration") or 0)
     if duration and duration < 70:
@@ -179,11 +187,17 @@ def download_clip(url: str, workdir: Path, start: float, end: float) -> Path:
             "max_filesize": config.MAX_VIDEO_MB * 1024 * 1024,
         }
     )
+    cookie, cookie_is_temp = downloader.cookiefile()
+    if cookie:
+        opts["cookiefile"] = cookie
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             ydl.extract_info(url, download=True)
     except Exception as exc:  # noqa: BLE001
         raise ClipError(f"could not download that section: {exc}") from exc
+    finally:
+        if cookie and cookie_is_temp:
+            Path(cookie).unlink(missing_ok=True)
 
     files = [p for p in workdir.glob(f"{stem}.*") if p.is_file()]
     if not files:

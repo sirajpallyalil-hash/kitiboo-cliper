@@ -64,6 +64,8 @@ PUBLIC_BASE_URL = (
     os.getenv("PUBLIC_BASE_URL") or os.getenv("RENDER_EXTERNAL_URL") or ""
 ).rstrip("/")
 COOKIES_B64 = os.getenv("COOKIES_B64", "").strip()
+# Path to a Netscape cookies.txt (e.g. a Render secret file mounted at /etc/secrets/...).
+COOKIES_FILE = os.getenv("COOKIES_FILE", "").strip()
 MAX_VIDEO_MB = _int("MAX_VIDEO_MB", 100)
 
 # Hard cap on a single download, and an internal keep-alive ping.

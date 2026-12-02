@@ -46,6 +46,8 @@ services:
         sync: false
       - key: COOKIES_B64
         sync: false
+      - key: COOKIES_FILE
+        sync: false
       - key: MAX_VIDEO_MB
         value: "100"
       - key: DRY_RUN

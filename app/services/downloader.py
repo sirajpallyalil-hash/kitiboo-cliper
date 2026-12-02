@@ -26,19 +26,23 @@ def _host_allowed(url: str) -> bool:
     return any(host == h or host.endswith("." + h) for h in config.ALLOWED_HOSTS)
 
 
-def _cookiefile() -> str | None:
-    """Materialise COOKIES_B64 into a temp cookies.txt if provided."""
-    if not config.COOKIES_B64:
-        return None
-    try:
-        raw = base64.b64decode(config.COOKIES_B64)
-        fd, path = tempfile.mkstemp(prefix="cookies-", suffix=".txt")
-        with open(fd, "wb") as fh:
-            fh.write(raw)
-        return path
-    except Exception as exc:  # noqa: BLE001
-        log.warning("could not decode COOKIES_B64: %s", exc)
-        return None
+def cookiefile() -> tuple[str | None, bool]:
+    """Return (path, is_temp) for the configured cookies file, if any."""
+    if config.COOKIES_FILE:
+        path = Path(config.COOKIES_FILE)
+        if path.exists():
+            return str(path), False
+        log.warning("COOKIES_FILE not found: %s", path)
+    if config.COOKIES_B64:
+        try:
+            raw = base64.b64decode(config.COOKIES_B64)
+            fd, path = tempfile.mkstemp(prefix="cookies-", suffix=".txt")
+            with open(fd, "wb") as fh:
+                fh.write(raw)
+            return path, True
+        except Exception as exc:  # noqa: BLE001
+            log.warning("could not decode COOKIES_B64: %s", exc)
+    return None, False
 
 
 def download(url: str, workdir: Path) -> dict:
@@ -49,7 +53,7 @@ def download(url: str, workdir: Path) -> dict:
         )
 
     workdir.mkdir(parents=True, exist_ok=True)
-    cookie = _cookiefile()
+    cookie, cookie_is_temp = cookiefile()
 
     opts: dict = {
         "outtmpl": str(workdir / "source.%(ext)s"),
@@ -86,7 +90,7 @@ def download(url: str, workdir: Path) -> dict:
         log.warning("download failed: %s", exc)
         raise DownloadError(str(exc)) from exc
     finally:
-        if cookie:
+        if cookie and cookie_is_temp:
             try:
                 Path(cookie).unlink(missing_ok=True)
             except Exception:  # noqa: BLE001
