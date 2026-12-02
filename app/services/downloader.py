@@ -19,16 +19,15 @@ class DownloadError(RuntimeError):
 
 
 # YouTube sometimes blocks datacenter IPs ("Sign in to confirm you're not a
-# bot"). Different player clients are blocked at different rates, so we try
-# them in order. Anything after the first entry is a fallback.
+# bot"). Only these clients return real video overview streams in practice:
+#   default / tv_embedded -> full 1080p (video+audio, merged with ffmpeg)
+#   android_vr            -> single 360p file that often skips the web bot check
+# The others (ios, mweb, web_safari, web_embedded) return no formats at all,
+# so trying them only wastes time and produces "format not available" noise.
 YOUTUBE_CLIENTS = (
     "default",
     "tv_embedded",
-    "web_embedded",
     "android_vr",
-    "ios",
-    "mweb",
-    "web_safari",
 )
 
 
@@ -61,16 +60,32 @@ def attempt_options(opts: dict, url: str) -> list[dict]:
     return out
 
 
-def friendly_error(exc: Exception | None) -> str:
-    """Turn a raw yt-dlp error into something the bot's owner can act on."""
-    msg = str(exc or "unknown error")
-    low = msg.lower()
+def friendly_error(exc: Exception | list | tuple | None) -> str:
+    """Turn raw yt-dlp errors into something the bot's owner can act on.
+
+    Accepts one error or the list of every attempt, so a misleading last error
+    (e.g. "format not available" from a storyboard-only client) doesn't hide
+    the real cause ("sign in to confirm you're not a bot").
+    """
+    if isinstance(exc, (list, tuple)):
+        msgs = [str(e) for e in exc if e]
+    else:
+        msgs = [str(exc or "")]
+    low = " \n ".join(msgs).lower()
     if "sign in to confirm" in low or "not a bot" in low:
         return (
             "YouTube is blocking this server's IP (\"confirm you're not a bot\").\n\n"
             "Fix (one time): export YouTube cookies and upload them to Render —\n"
             "Environment → Secret Files → youtube-cookies.txt, then set\n"
-            "COOKIES_FILE=/etc/secrets/youtube-cookies.txt."
+            "COOKIES_FILE=/etc/secrets/youtube-cookies.txt.\n"
+            "Or just send the cookies.txt file to me here in Telegram."
+        )
+    if "requested format is not available" in low:
+        return (
+            "YouTube only offered unusable formats to this server "
+            "(it is rate-limiting the download).\n\n"
+            "Add YouTube cookies: send the cookies.txt file to me here in "
+            "Telegram, or set COOKIES_FILE on Render."
         )
     if "private video" in low:
         return "That video is private."
@@ -78,7 +93,7 @@ def friendly_error(exc: Exception | None) -> str:
         return "That video is unavailable."
     if "members-only" in low:
         return "That video is members-only."
-    return msg
+    return msgs[-1] if msgs else "unknown error"
 
 
 def cookiefile() -> tuple[str | None, bool]:
@@ -145,7 +160,8 @@ def download(url: str, workdir: Path, progress=None) -> dict:
         log.info("downloading %s", url)
         info = None
         path: Path | None = None
-        last_exc: Exception | None = None
+        errors: list[Exception] = []
+        used_client: str | None = None
         for attempt in attempt_options(opts, url):
             client = (
                 (attempt.get("extractor_args") or {})
@@ -158,13 +174,14 @@ def download(url: str, workdir: Path, progress=None) -> dict:
                     if info.get("_type") == "playlist":
                         info = info["entries"][0]
                     path = Path(ydl.prepare_filename(info))
-                log.info("downloaded with client=%s", client or "default")
+                used_client = (client or ["default"])[0]
+                log.info("downloaded with client=%s", used_client)
                 break
             except Exception as exc:  # noqa: BLE001
-                last_exc = exc
+                errors.append(exc)
                 log.warning("attempt client=%s failed: %s", client or "default", exc)
         if info is None or path is None:
-            raise DownloadError(friendly_error(last_exc))
+            raise DownloadError(friendly_error(errors))
     except DownloadError:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -197,4 +214,5 @@ def download(url: str, workdir: Path, progress=None) -> dict:
         "uploader_id": (info.get("uploader_id") or "").strip(),
         "webpage_url": info.get("webpage_url") or url,
         "duration": info.get("duration") or 0,
+        "client": used_client,
     }

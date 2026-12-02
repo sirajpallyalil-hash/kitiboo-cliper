@@ -275,6 +275,13 @@ async def _prepare(client: httpx.AsyncClient, chat_id: int, url: str) -> None:
 
         if progress:
             progress.finish("✅ Download complete.")
+        if meta.get("client") == "android_vr":
+            await _send(
+                client,
+                chat_id,
+                "ℹ️ YouTube blocked the server, so I used its fallback stream (360p).\n"
+                "Send me a cookies.txt file if you want full quality.",
+            )
         src = Path(meta["path"])
         cap = caption_svc.fixed_only(meta)
 

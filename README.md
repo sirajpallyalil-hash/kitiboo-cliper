@@ -62,6 +62,7 @@ nothing cropped) before it is posted.
 
 YouTube blocks most datacenter IPs (Render, Railway, VPS). The bot first retries with
 several player clients automatically; if all fail, it needs **your YouTube cookies**.
+Until cookies are added, a successful fallback may only be **360p**.
 
 **Easiest way — send the file to the bot:**
 

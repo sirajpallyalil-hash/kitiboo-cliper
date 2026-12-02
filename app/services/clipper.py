@@ -63,7 +63,7 @@ def _extract(
     if cookie:
         opts["cookiefile"] = cookie
 
-    last: Exception | None = None
+    errors: list[Exception] = []
     try:
         for attempt in downloader.attempt_options(opts, url):
             client = (
@@ -78,9 +78,9 @@ def _extract(
                     log.info("clip: works with client=%s", client)
                 return info
             except Exception as exc:  # noqa: BLE001
-                last = exc
+                errors.append(exc)
                 log.warning("clip attempt client=%s failed: %s", client or "default", exc)
-        raise ClipError(downloader.friendly_error(last))
+        raise ClipError(downloader.friendly_error(errors))
     finally:
         if cookie and cookie_is_temp:
             Path(cookie).unlink(missing_ok=True)
@@ -214,8 +214,15 @@ def download_clip(
     }
     try:
         _extract(url, download=True, extra=extra, progress=progress)
-    except ClipError as exc:
-        raise ClipError(f"could not download that section: {exc}") from exc
+    except ClipError:
+        # Some streams (e.g. the 360p fallback client) crash ffmpeg when it is
+        # forced to cut on keyframes. Retry with a plain cut instead.
+        retry = dict(extra)
+        retry["force_keyframes_at_cuts"] = False
+        try:
+            _extract(url, download=True, extra=retry, progress=progress)
+        except ClipError as exc:
+            raise ClipError(f"could not download that section: {exc}") from exc
 
     files = [p for p in workdir.glob(f"{stem}.*") if p.is_file()]
     if not files:
