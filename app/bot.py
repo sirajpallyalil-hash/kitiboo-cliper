@@ -5,6 +5,7 @@ import asyncio
 import logging
 import re
 import shutil
+import time
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -63,9 +64,10 @@ def _allowed(user: dict) -> bool:
 # --------------------------------------------------------------------------
 # telegram plumbing
 # --------------------------------------------------------------------------
-async def _send(client: httpx.AsyncClient, chat_id: int, text: str) -> None:
+async def _send(client: httpx.AsyncClient, chat_id: int, text: str) -> int | None:
+    """Send a message and return its message_id (so it can be edited later)."""
     try:
-        await client.post(
+        resp = await client.post(
             f"{API}/sendMessage",
             json={
                 "chat_id": chat_id,
@@ -73,8 +75,104 @@ async def _send(client: httpx.AsyncClient, chat_id: int, text: str) -> None:
                 "disable_web_page_preview": True,
             },
         )
+        data = resp.json()
+        if data.get("ok"):
+            return (data.get("result") or {}).get("message_id")
     except Exception as exc:  # noqa: BLE001
         log.warning("sendMessage failed: %s", exc)
+    return None
+
+
+async def _edit(
+    client: httpx.AsyncClient, chat_id: int, message_id: int, text: str
+) -> None:
+    try:
+        await client.post(
+            f"{API}/editMessageText",
+            json={
+                "chat_id": chat_id,
+                "message_id": message_id,
+                "text": text[:4000],
+                "disable_web_page_preview": True,
+            },
+        )
+    except Exception as exc:  # noqa: BLE001
+        log.debug("editMessageText failed: %s", exc)
+
+
+def _bar(pct: int) -> str:
+    pct = max(0, min(100, int(pct)))
+    filled = pct // 10
+    return "█" * filled + "░" * (10 - filled)
+
+
+def _progress_text(title: str, pct: int, tail: str = "") -> str:
+    return f"{title}\n{_bar(pct)} {max(0, min(100, int(pct)))}%{tail}"
+
+
+class _LiveProgress:
+    """Live download percentage in one Telegram message (throttled edits).
+
+    yt-dlp calls the hook from a worker thread, so edits are scheduled back
+    onto the bot's asyncio loop.
+    """
+
+    def __init__(
+        self,
+        client: httpx.AsyncClient,
+        chat_id: int,
+        message_id: int,
+        title: str,
+    ) -> None:
+        self._client = client
+        self._chat_id = chat_id
+        self._message_id = message_id
+        self._title = title
+        self._loop = asyncio.get_running_loop()
+        self._last = 0.0
+
+    def _push(self, text: str) -> None:
+        future = asyncio.run_coroutine_threadsafe(
+            _edit(self._client, self._chat_id, self._message_id, text), self._loop
+        )
+
+        def _ignore(fut) -> None:  # noqa: ANN001
+            try:
+                fut.exception()
+            except Exception:  # noqa: BLE001
+                pass
+
+        future.add_done_callback(_ignore)
+
+    def update(self, pct: int, tail: str = "", force: bool = False) -> None:
+        now = time.monotonic()
+        if not force and now - self._last < 2.0:
+            return
+        self._last = now
+        self._push(_progress_text(self._title, pct, tail))
+
+    def hook(self):
+        def callback(data: dict) -> None:
+            if data.get("status") != "downloading":
+                return
+            total = data.get("total_bytes") or data.get("total_bytes_estimate") or 0
+            done = data.get("downloaded_bytes") or 0
+            if not total:
+                return
+            pct = int(done * 100 / total)
+            tail = ""
+            speed = data.get("speed")
+            if speed:
+                tail += f" · {speed / 1048576:.1f} MB/s"
+            eta = data.get("eta")
+            if eta:
+                tail += f" · {int(eta)}s left"
+            self.update(pct, tail)
+
+        return callback
+
+    def finish(self, text: str | None = None) -> None:
+        self._push(text or _progress_text(self._title, 100, " ✅"))
 
 
 # --------------------------------------------------------------------------
@@ -146,21 +244,37 @@ async def _slow_notice(client: httpx.AsyncClient, chat_id: int) -> None:
 async def _prepare(client: httpx.AsyncClient, chat_id: int, url: str) -> None:
     workdir = config.WORK_DIR / uuid.uuid4().hex
     reminder = asyncio.create_task(_slow_notice(client, chat_id))
+    progress: _LiveProgress | None = None
     try:
-        await _send(client, chat_id, "⏳ Downloading the clip…")
+        msg_id = await _send(
+            client, chat_id, _progress_text("⏳ Downloading the clip…", 0)
+        )
+        progress = (
+            _LiveProgress(client, chat_id, msg_id, "⏳ Downloading the clip…")
+            if msg_id
+            else None
+        )
         try:
             meta = await asyncio.wait_for(
-                asyncio.to_thread(downloader.download, url, workdir),
+                asyncio.to_thread(
+                    downloader.download,
+                    url,
+                    workdir,
+                    progress.hook() if progress else None,
+                ),
                 timeout=config.DOWNLOAD_TIMEOUT,
             )
         except asyncio.TimeoutError as exc:
+            if progress:
+                progress.finish("❌ Download timed out.")
             raise downloader.DownloadError(
                 f"Download timed out after {config.DOWNLOAD_TIMEOUT}s. Instagram often "
                 "blocks server downloads — try a TikTok/YouTube link, or set COOKIES_B64."
             ) from exc
         log.info("downloaded %s", meta["path"])
 
-        await _send(client, chat_id, "🎬 Downloaded.")
+        if progress:
+            progress.finish("✅ Download complete.")
         src = Path(meta["path"])
         cap = caption_svc.fixed_only(meta)
 
@@ -212,10 +326,14 @@ async def _prepare(client: httpx.AsyncClient, chat_id: int, url: str) -> None:
         )
 
     except downloader.DownloadError as exc:
+        if progress:
+            progress.finish("❌ Download failed.")
         _pending.pop(chat_id, None)
         _cleanup_pending({"workdir": str(workdir)})
         await _send(client, chat_id, f"❌ Couldn't download that link:\n{exc}")
     except Exception as exc:  # noqa: BLE001
+        if progress:
+            progress.finish("❌ Download failed.")
         log.exception("prepare failed")
         _pending.pop(chat_id, None)
         _cleanup_pending({"workdir": str(workdir)})
@@ -247,17 +365,32 @@ async def _prepare_clips(
         )
 
         results: list[dict] = []
+        total = len(candidates)
         for number, cand in enumerate(candidates, 1):
+            title = f"⬇️ Downloading preview {number}/{total}"
+            clip_msg = await _send(client, chat_id, _progress_text(title, 0))
+            progress = (
+                _LiveProgress(client, chat_id, clip_msg, title) if clip_msg else None
+            )
             try:
                 path = await asyncio.wait_for(
                     asyncio.to_thread(
-                        clipper.download_clip, url, workdir, cand["start"], cand["end"]
+                        clipper.download_clip,
+                        url,
+                        workdir,
+                        cand["start"],
+                        cand["end"],
+                        progress.hook() if progress else None,
                     ),
                     timeout=config.DOWNLOAD_TIMEOUT,
                 )
             except Exception as exc:  # noqa: BLE001
+                if progress:
+                    progress.finish(f"❌ Preview {number}/{total} failed")
                 log.warning("clip %s failed: %s", number, exc)
                 continue
+            if progress:
+                progress.finish(f"✅ Preview {number}/{total} ready")
             served, served_url = _serve(path, ".mp4")
             if cand.get("score") is not None:
                 label = f"Clip {number} · {cand['score']}% most-replayed"

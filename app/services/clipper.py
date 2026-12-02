@@ -47,11 +47,18 @@ def _base_opts() -> dict:
     }
 
 
-def _extract(url: str, download: bool = False, extra: dict | None = None) -> dict:
+def _extract(
+    url: str,
+    download: bool = False,
+    extra: dict | None = None,
+    progress=None,
+) -> dict:
     """Extract info (optionally downloading) trying several YouTube clients."""
     opts = _base_opts()
     if extra:
         opts.update(extra)
+    if progress:
+        opts["progress_hooks"] = [progress]
     cookie, cookie_is_temp = downloader.cookiefile()
     if cookie:
         opts["cookiefile"] = cookie
@@ -189,7 +196,9 @@ def _evenly(duration: float, count: int) -> list[dict]:
     return out
 
 
-def download_clip(url: str, workdir: Path, start: float, end: float) -> Path:
+def download_clip(
+    url: str, workdir: Path, start: float, end: float, progress=None
+) -> Path:
     """Download just [start, end] seconds of the video."""
     workdir.mkdir(parents=True, exist_ok=True)
     stem = f"clip_{int(start)}"
@@ -204,7 +213,7 @@ def download_clip(url: str, workdir: Path, start: float, end: float) -> Path:
         "max_filesize": config.MAX_VIDEO_MB * 1024 * 1024,
     }
     try:
-        _extract(url, download=True, extra=extra)
+        _extract(url, download=True, extra=extra, progress=progress)
     except ClipError as exc:
         raise ClipError(f"could not download that section: {exc}") from exc
 

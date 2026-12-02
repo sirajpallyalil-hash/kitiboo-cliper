@@ -31,6 +31,9 @@ YouTube title (send `/skip` to use the clip's own title), then asks for a time.
 Reply with `6pm`, `18:30`, `tomorrow 9am`, or `2026-12-05 21:00`. It then posts
 automatically at that time and messages you the links.
 
+While downloading, the bot edits a single message live with a progress bar,
+percentage, speed and remaining time, e.g. `██████░░░░ 62% · 1.4 MB/s · 12s left`.
+
 Instagram's API needs a **public video URL**, which is why the service hosts each clip until it is published.
 
 **Commands:**

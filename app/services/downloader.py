@@ -105,7 +105,7 @@ def cookiefile() -> tuple[str | None, bool]:
     return None, False
 
 
-def download(url: str, workdir: Path) -> dict:
+def download(url: str, workdir: Path, progress=None) -> dict:
     """Download url into workdir. Returns metadata incl. local path."""
     if not _host_allowed(url):
         raise DownloadError(
@@ -136,6 +136,8 @@ def download(url: str, workdir: Path) -> dict:
             )
         },
     }
+    if progress:
+        opts["progress_hooks"] = [progress]
     if cookie:
         opts["cookiefile"] = cookie
 
