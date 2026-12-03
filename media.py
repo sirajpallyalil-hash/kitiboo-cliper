@@ -1,4 +1,5 @@
-import sys, time, re
+import sys, time, re, logging
+log=logging.getLogger('media')
 from youtube_info import video_id
 import asyncio, ipaddress, socket, json, os
 from pathlib import Path
@@ -42,6 +43,7 @@ async def run(*args,timeout=120):
     return out
 
 async def youtube_progress(args, report):
+    failure_lines=[]
     proc=await asyncio.create_subprocess_exec(*args,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT)
     try:
         async for raw in proc.stdout:
@@ -58,7 +60,15 @@ async def youtube_progress(args, report):
                     await report(f'Downloading stream {stream}: {d/1e6:.2f} MB' + (f' / {t/1e6:.2f} MB' if t else ''),str(100*d/t) if t else '',f'{s/1e6:.2f} MB/s' if s else '',f'{e:.0f}s' if e else '')
             elif '[Merger]' in line:
                 await report('Merging video and audio')
-        if await proc.wait(): raise Rejected('YouTube download failed.')
+            elif any(tag in line.lower() for tag in ('error:', 'warning:', 'requested format', 'sign in', 'not available', '403', '429')):
+                safe=re.sub(r'https?://\\S+', '[video URL]', line)
+                failure_lines.append(safe[:400])
+                log.warning('yt-dlp: %s',safe[:400])
+        code=await proc.wait()
+        if code:
+            reason='; '.join(failure_lines[-2:]) or f'yt-dlp process exit code {code}'
+            log.error('YouTube download failed: %s',reason)
+            raise Rejected('YouTube download failed: '+reason[:450])
     finally:
         if proc.returncode is None:
             proc.kill(); await proc.wait()
