@@ -1,9 +1,13 @@
 .git
-.gitignore
 .env
+.env.*
 data/
 __pycache__/
 *.pyc
 .venv/
 venv/
-README.md
+*.mp4
+*.m4a
+*.webm
+*.mp3
+approved_youtube_ids.txt
