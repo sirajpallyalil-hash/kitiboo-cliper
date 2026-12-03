@@ -68,6 +68,8 @@ async def youtube_progress(args, report):
         if code:
             reason='; '.join(failure_lines[-2:]) or f'yt-dlp process exit code {code}'
             log.error('YouTube download failed: %s',reason)
+            if '429' in reason or '403' in reason:
+                raise Rejected('YouTube is blocking requests from this cloud server (HTTP 429/403). This is a hosting/network restriction, not a problem with your Telegram bot.')
             raise Rejected('YouTube download failed: '+reason[:450])
     finally:
         if proc.returncode is None:
@@ -96,7 +98,7 @@ def sort_args(q):
 async def quality_sizes(url):
     vid=video_id(url)
     if not vid or not youtube_allowed(vid): return {}
-    raw=await run(sys.executable,'-m','yt_dlp','--ignore-config','--no-playlist','--socket-timeout','5','--retries','0','--skip-download','-J',url,timeout=14)
+    raw=await run(sys.executable,'-m','yt_dlp','--ignore-config','--no-playlist','--socket-timeout','5','--retries','0','--extractor-retries','0','--skip-download','-J',url,timeout=14)
     info=json.loads(raw); formats=info.get('formats',[]); result={}
     def size(f):
         return f.get('filesize') or f.get('filesize_approx') or ((f.get('tbr') or 0)*1000*(info.get('duration') or 0)/8) or None
@@ -129,7 +131,7 @@ async def download(url,folder,quality,report=quiet_report):
         if not youtube_allowed(vid): raise Rejected('YouTube video not approved.')
         source=folder/('source.m4a' if quality=='audio' else 'source.mp4')
         await report('Preparing YouTube download',force=True)
-        await asyncio.wait_for(youtube_progress([sys.executable,'-m','yt_dlp','--ignore-config','--no-playlist','--newline','--no-colors','--progress','--progress-delta','1','--progress-template','download:PROGRESS|%(info.format_id)s|%(progress.downloaded_bytes)s|%(progress.total_bytes,progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s','--max-filesize','200M','-f',selector(quality),*sort_args(quality),'--merge-output-format','mp4','-o',str(source),'https://www.youtube.com/watch?v='+vid],report),180)
+        await asyncio.wait_for(youtube_progress([sys.executable,'-m','yt_dlp','--ignore-config','--no-playlist','--newline','--no-colors','--progress','--progress-delta','1','--progress-template','download:PROGRESS|%(info.format_id)s|%(progress.downloaded_bytes)s|%(progress.total_bytes,progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s','--max-filesize','200M','--retries','0','--extractor-retries','0','--socket-timeout','8','-f',selector(quality),*sort_args(quality),'--merge-output-format','mp4','-o',str(source),'https://www.youtube.com/watch?v='+vid],report),180)
         if not source.exists() or source.stat().st_size>INPUT_LIMIT: raise Rejected('Download missing or too large.')
     else:
         validate(url)
