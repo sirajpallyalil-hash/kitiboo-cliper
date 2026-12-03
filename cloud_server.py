@@ -2,30 +2,16 @@
 import asyncio
 import logging
 import os
-import tempfile
-from pathlib import Path
 from aiohttp import web
 from aiogram import Bot
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 from bot import dp, worker
-from media import download
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("cloud_bot")
 
 async def health(request):
     return web.json_response({"service":"telegram-video-bot","configured":bool(request.app["telegram_bot"]),"status":"ok"})
-
-async def startup_diagnostic():
-    """Verify the previously authorized test video in the actual cloud environment."""
-    async def report(*args, **kwargs):
-        pass
-    try:
-        with tempfile.TemporaryDirectory(prefix='startup-check-') as tmp:
-            out=await asyncio.wait_for(download('https://www.youtube.com/watch?v=7H4OdjolIQY',Path(tmp),'720',report),110)
-            log.info('Cloud test video download succeeded: %.2f MB', out.stat().st_size/1e6)
-    except Exception as exc:
-        log.warning('Cloud test video download failed: %s',str(exc)[:450])
 
 async def startup(app):
     bot = app["telegram_bot"]
@@ -40,13 +26,9 @@ async def startup(app):
     secret = os.getenv("WEBHOOK_SECRET", "").strip() or None
     await bot.set_webhook(url + "/telegram/webhook", secret_token=secret, allowed_updates=dp.resolve_used_update_types())
     app["worker_tasks"] = [asyncio.create_task(worker(bot)) for _ in range(2)]
-    app["diagnostic_task"] = asyncio.create_task(startup_diagnostic())
     log.info("Webhook registered, background media workers active")
 
 async def cleanup(app):
-    if app.get("diagnostic_task"):
-        app["diagnostic_task"].cancel()
-        await asyncio.gather(app["diagnostic_task"],return_exceptions=True)
     for task in app["worker_tasks"]:
         task.cancel()
     if app["worker_tasks"]:
