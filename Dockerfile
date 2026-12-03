@@ -1,22 +1,19 @@
 FROM python:3.12-slim
 
-ENV PYTHONUNBUFFERED=1 \
-    PYTHONDONTWRITEBYTECODE=1 \
-    PIP_NO_CACHE_DIR=1
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    DENO_INSTALL=/opt/deno \
+    PATH="/opt/deno/bin:${PATH}"
 
-# ffmpeg + tesseract (OCR fallback for caption generation)
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg tesseract-ocr \
-    && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates curl unzip ffmpeg \
+    && rm -rf /var/lib/apt/lists/* \
+    && curl -fsSL https://deno.land/install.sh | sh \
+    && deno --version
 
 WORKDIR /app
-
-COPY requirements.txt .
+COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
+COPY . .
 
-COPY app ./app
-COPY scripts ./scripts
-
-EXPOSE 8000
-
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+CMD ["python", "-u", "cloud_server.py"]
